@@ -1,0 +1,40 @@
+{
+  "$schema": "./.dt-app/app.config.schema.json",
+  "environmentUrl": "https://muh98239.apps.dynatrace.com/",
+  "app": {
+    "name": "Operations Client Health",
+    "version": "0.2.1",
+    "description": "Per-client ops health: tickets, SLA, app health, connectivity, endpoints",
+    "id": "my.operations.client.health",
+    "scopes": [
+      {
+        "name": "storage:buckets:read",
+        "comment": "Read Grail buckets"
+      },
+      {
+        "name": "storage:events:read",
+        "comment": "Davis problems as tickets"
+      },
+      {
+        "name": "storage:metrics:read",
+        "comment": "Service, host and ThousandEyes metrics"
+      },
+      {
+        "name": "storage:entities:read",
+        "comment": "Host tags and service names"
+      },
+      {
+        "name": "storage:user.events:read",
+        "comment": "RUM events and sessions"
+      },
+      {
+        "name": "storage:bizevents:read",
+        "comment": "Agent sign-in state events"
+      },
+      {
+        "name": "storage:spans:read",
+        "comment": "Service flow fallback"
+      }
+    ]
+  }
+}
