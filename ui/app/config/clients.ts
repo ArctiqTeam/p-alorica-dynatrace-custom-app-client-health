@@ -125,6 +125,15 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     ],
     logo: "./assets/logos/uhg.svg",
   },
+  {
+    id: "bby",
+    name: "BBY",
+    description: "Best Buy",
+    lobs: [],
+    aliases: ["Best Buy", "BestBuy"],
+    applications: [],
+    logo: "./assets/logos/bby.svg",
+  },
 ];
 
 export const slug = (name: string) =>
