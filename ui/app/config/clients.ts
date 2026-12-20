@@ -134,6 +134,42 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     applications: [],
     logo: "./assets/logos/BBY.png",
   },
+  {
+    id: "cvs",
+    name: "CVS",
+    description: "CVS Health",
+    lobs: [],
+    aliases: ["CVS Health", "CVS Pharmacy"],
+    applications: [],
+    logo: "./assets/logos/cvs.svg",
+  },
+  {
+    id: "wal",
+    name: "WAL",
+    description: "Walmart",
+    lobs: [],
+    aliases: ["WMT", "Wal-Mart"],
+    applications: [],
+    logo: "./assets/logos/wal.svg",
+  },
+  {
+    id: "ttk",
+    name: "TTK",
+    description: "ByteDance",
+    lobs: [],
+    aliases: ["Tik Tok", "TikTok Inc"],
+    applications: [],
+    logo: "./assets/logos/ttk.svg",
+  },
+  {
+    id: "att",
+    name: "ATT",
+    description: "AT&T",
+    lobs: [],
+    aliases: ["AT&T", "AT and T"],
+    applications: [],
+    logo: "./assets/logos/att.svg",
+  },
 ];
 
 export const slug = (name: string) =>
