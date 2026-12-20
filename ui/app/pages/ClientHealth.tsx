@@ -2,16 +2,13 @@ import React, { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Flex, Grid, Surface } from "@dynatrace/strato-components/layouts";
 import { Heading, Text } from "@dynatrace/strato-components/typography";
-import { Switch } from "@dynatrace/strato-components/forms";
-import { Chip } from "@dynatrace/strato-components/content";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import { GENERAL, TIMEFRAMES } from "../config/clients";
 import { FilterSelect } from "../components/FilterSelect";
 import {
   ApplicationsPanel,
   ConnectivityPanel,
-  EndpointsPanel,
-  HostsPanel,
+  ConnectedPcsPanel,
   IssuesPanel,
 } from "../components/DetailPanels";
 import {
@@ -21,26 +18,35 @@ import {
   OpenTicketsTile,
   SlaTile,
 } from "../components/TicketTiles";
-import { appRows, connectivity, endpointStats, filterRaw, issuesOf, statsFromRaw, summarise } from "../data/otel";
+import {
+  appRows,
+  connectivity,
+  connectedPcs,
+  filterRaw,
+  incidentsFromRaw,
+  issuesOf,
+  statsFromRaw,
+  summarise,
+} from "../data/otel";
 import { usePortfolio } from "../data/portfolio";
+import { computeTicketStats } from "../data/stats";
 import { mapLoadable } from "../data/util";
-import { useClientRaw, useTickets } from "../data/useClientHealth";
+import { useClientRaw } from "../data/useClientHealth";
 
 const unique = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
 
 export const ClientHealth = () => {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const isLive = params.get("mode") === "live";
   const hoursParam = params.get("hours");
   const hours = TIMEFRAMES.some((t) => String(t.hours) === hoursParam) ? Number(hoursParam) : 24;
 
   // Clients come from the OpenTelemetry data, so ones found only there are selectable too.
-  const portfolio = usePortfolio(hours, isLive);
+  const portfolio = usePortfolio(hours);
   const clients = useMemo(() => [GENERAL, ...(portfolio.data ?? []).map((h) => h.client)], [portfolio.data]);
   const client = clients.find((c) => c.id === params.get("client")) ?? GENERAL;
 
-  const raw = useClientRaw(client, hours, isLive);
+  const raw = useClientRaw(client, hours);
   const lobOptions = useMemo(
     () => ["All", ...unique([...client.lobs, ...(raw.data?.hosts ?? []).map((h) => h.lob)])],
     [client, raw.data],
@@ -58,8 +64,11 @@ export const ClientHealth = () => {
   const issues = useMemo(() => mapLoadable(filtered, (r) => issuesOf(statsFromRaw(r, client.name))), [filtered, client]);
   const apps = useMemo(() => mapLoadable(filtered, (r) => appRows(client, r)), [filtered, client]);
   const links = useMemo(() => mapLoadable(filtered, connectivity), [filtered]);
-  const endpoints = useMemo(() => mapLoadable(filtered, endpointStats), [filtered]);
-  const tickets = useTickets({ client, hours }, isLive);
+  const pcs = useMemo(() => mapLoadable(filtered, connectedPcs), [filtered]);
+  const tickets = useMemo(
+    () => mapLoadable(filtered, (r) => computeTicketStats(incidentsFromRaw(r), hours)),
+    [filtered, hours],
+  );
 
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -75,9 +84,6 @@ export const ClientHealth = () => {
           <Flex flexDirection="column" gap={4}>
             <Flex alignItems="center" gap={8}>
               <Heading level={2}>{client.name}</Heading>
-              <Chip size="condensed" color={isLive ? "success" : "primary"}>
-                {isLive ? "Live data" : "Demo data"}
-              </Chip>
             </Flex>
             <Text style={{ color: Colors.Text.Neutral.Subdued }}>{client.description}</Text>
           </Flex>
@@ -97,9 +103,6 @@ export const ClientHealth = () => {
               options={TIMEFRAMES.map((t) => ({ value: String(t.hours), label: t.label }))}
               onChange={(v) => update({ hours: v })}
             />
-            <Switch value={isLive} onChange={(v) => update({ mode: v ? "live" : "demo" })}>
-              Live data
-            </Switch>
           </Flex>
         </Flex>
       </Surface>
@@ -131,7 +134,7 @@ export const ClientHealth = () => {
           onChange={(v) => update({ host: v })}
         />
         <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-          Filters apply to the OpenTelemetry panels. The ticket tiles above are Davis problems for the whole client.
+          Every section uses the OpenTelemetry data of the selected client (the `client` column), and the filters apply to all of them.
         </Text>
       </Flex>
 
@@ -141,13 +144,12 @@ export const ClientHealth = () => {
           issues={issues.data}
           isLoading={issues.isLoading}
           error={issues.error}
-          onViewAll={() => navigate(`/problems/${client.id}?hours=${hours}${isLive ? "&mode=live" : ""}`)}
+          onViewAll={() => navigate(`/problems/${client.id}?hours=${hours}`)}
         />
         <ApplicationsPanel q={apps} />
         <ConnectivityPanel q={links} />
-        <EndpointsPanel q={endpoints} />
+        <ConnectedPcsPanel q={pcs} />
       </Grid>
-      <HostsPanel q={endpoints} />
     </Flex>
   );
 };

@@ -61,7 +61,7 @@ const TicketList = ({ tickets, empty }: { tickets: Ticket[]; empty: string }) =>
         </Text>
         <TextEllipsis style={{ flex: 1, minWidth: 0 }}>{t.title}</TextEllipsis>
         <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued, whiteSpace: "nowrap" }}>
-          {t.status === "ACTIVE" ? fmt.ago(t.start) : "Closed"}
+          {t.status === "ACTIVE" ? fmt.ago(t.start) : "Recovered"}
         </Text>
       </Flex>
     ))}
@@ -107,11 +107,8 @@ export const MttrTile = ({ q }: { q: Loadable<TicketStats> }) => {
   const d = q.data;
   const mix: [string, number][] = d
     ? [
-        ["P1", d.mix.p1],
-        ["P1 degradation", d.mix.p1Degradation],
-        ["P2", d.mix.p2],
-        ["P2 degradation", d.mix.p2Degradation],
-        ["P3", d.mix.p3],
+        ["Critical (P1)", d.mix.p1],
+        ["Warning (P2)", d.mix.p2],
       ]
     : [];
   return (
@@ -127,13 +124,13 @@ export const MttrTile = ({ q }: { q: Loadable<TicketStats> }) => {
         <Flex gap={24} flexWrap="wrap">
           <BigStat
             value={fmt.hours(d.medianMttrHours)}
-            caption={`median reported → resolved · p95 ${fmt.hours(d.p95MttrHours)}`}
+            caption={`median time to recover · p95 ${fmt.hours(d.p95MttrHours)}`}
           />
           <Grid gridTemplateColumns="repeat(auto-fill, minmax(130px, 1fr))" gap={8} style={{ flex: 1 }}>
             {mix.map(([label, v]) => (
               <Flex key={label} flexDirection="column">
                 <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-                  {label} total
+                  {label}
                 </Text>
                 <Text style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fmt.pct(v)}</Text>
               </Flex>
@@ -149,7 +146,7 @@ export const OpenTicketsTile = ({ q, hours }: { q: Loadable<TicketStats>; hours:
   const d = q.data;
   return (
     <Tile
-      title="Total active tickets"
+      title="Total active incidents"
       icon={<ClockIcon />}
       tone="warning"
       isLoading={q.isLoading}
@@ -158,8 +155,8 @@ export const OpenTicketsTile = ({ q, hours }: { q: Loadable<TicketStats>; hours:
     >
       {d && (
         <Grid gridTemplateColumns="minmax(110px, auto) 1fr" gap={16} alignItems="start">
-          <BigStat value={d.open} caption={`open now · ${fmt.int(d.total)} tickets in the last ${hours}h`} />
-          <TicketList tickets={d.openTickets} empty="No open tickets" />
+          <BigStat value={d.open} caption={`active now · ${fmt.int(d.total)} incidents in the last ${hours}h`} />
+          <TicketList tickets={d.openTickets} empty="No active incidents" />
         </Grid>
       )}
     </Tile>
@@ -180,15 +177,15 @@ export const SlaTile = ({ q }: { q: Loadable<TicketStats> }) => {
       {d && (
         <Flex flexDirection="column" gap={12}>
           <Flex gap={32} flexWrap="wrap">
-            <BigStat value={fmt.pct(d.withinSlaPct)} caption="closed tickets fixed within SLA" />
+            <BigStat value={fmt.pct(d.withinSlaPct)} caption="recovered incidents within SLA" />
             <BigStat
               value={d.breachedCount}
-              caption="open tickets past SLA"
+              caption="active incidents past SLA"
               color={d.breachedCount ? Colors.Text.Critical.Default : undefined}
             />
           </Flex>
           <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-            Targets: {(Object.keys(SLA_HOURS) as Priority[]).map((p) => `${p} ${SLA_HOURS[p]}h`).join(" · ")}
+            Targets: critical {SLA_HOURS.P1}h · warning {SLA_HOURS.P2}h
           </Text>
         </Flex>
       )}
@@ -201,7 +198,7 @@ export const ClosedTicketsTile = ({ q }: { q: Loadable<TicketStats> }) => {
   const critical = d?.openTickets.filter((t) => t.priority === "P1").length ?? 0;
   return (
     <Tile
-      title="Needs attention · closed tickets"
+      title="Needs attention · recovered incidents"
       icon={critical ? <CriticalIcon /> : <CheckmarkIcon />}
       tone={critical ? "critical" : "neutral"}
       isLoading={q.isLoading}
@@ -210,10 +207,10 @@ export const ClosedTicketsTile = ({ q }: { q: Loadable<TicketStats> }) => {
       {d && (
         <Grid gridTemplateColumns="minmax(110px, auto) 1fr" gap={16} alignItems="start">
           <Flex flexDirection="column" gap={8}>
-            <BigStat value={critical} caption="critical (P1) open" />
-            <BigStat value={fmt.int(d.closed)} caption="total closed" />
+            <BigStat value={critical} caption="critical, still active" />
+            <BigStat value={fmt.int(d.closed)} caption="recovered" />
           </Flex>
-          <TicketList tickets={d.closedTickets} empty="No closed tickets in window" />
+          <TicketList tickets={d.closedTickets} empty="No recovered incidents in this timeframe" />
         </Grid>
       )}
     </Tile>

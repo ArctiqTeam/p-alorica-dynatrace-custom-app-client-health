@@ -2,9 +2,7 @@ import React, { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
 import { Heading, Paragraph, Text } from "@dynatrace/strato-components/typography";
-import { Switch } from "@dynatrace/strato-components/forms";
-import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
-import { ChartSeriesAction, HoneycombChart } from "@dynatrace/strato-components/charts";
+import { ProgressCircle } from "@dynatrace/strato-components/content";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import { OTEL, TIMEFRAMES } from "../config/clients";
 import { FilterSelect } from "../components/FilterSelect";
@@ -22,15 +20,7 @@ const STATUS_LABEL: Record<HealthStatus, string> = {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Canvas can't resolve CSS variables, so turn a `var(--x, #fallback)` token into a real colour. */
-const resolveColor = (token: string): string => {
-  const m = /var\((--[^,)]+)(?:,\s*([^)]+))?\)/.exec(token);
-  if (!m) return token;
-  const v = getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim();
-  return v || m[2]?.trim() || "#888";
-};
-
-const toItem = (h: ClientHealthSummary): HexItem => ({
+const toItem = (h: ClientHealthSummary, hours: number): HexItem => ({
   id: h.client.id,
   label: h.client.name,
   logo: h.client.logo,
@@ -60,6 +50,14 @@ const toItem = (h: ClientHealthSummary): HexItem => ({
             {plural(h.active, "active issue")}
             {h.active > 0 ? ` (${h.critical} critical · ${h.warning} warning)` : ""}
           </Text>
+          {h.activeProbes > 0 && (
+            <Text style={{ opacity: 0.85 }}>
+              {plural(h.activeProbes, "failing check")} across {plural(h.activeHosts, "host")}
+            </Text>
+          )}
+          <Text style={{ opacity: 0.85 }}>
+            {plural(h.recovered, "issue")} recovered in the last {hours}h
+          </Text>
           <Text style={{ opacity: 0.85 }}>
             {plural(h.hosts, "host")} · {plural(h.checks, "HTTP check")}
           </Text>
@@ -77,28 +75,17 @@ const toItem = (h: ClientHealthSummary): HexItem => ({
 
 export const CustomerHealth = () => {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
-  const isLive = params.get("mode") === "live";
   const hoursParam = params.get("hours");
   const hours = TIMEFRAMES.some((t) => String(t.hours) === hoursParam) ? Number(hoursParam) : 24;
 
-  const q = usePortfolio(hours, isLive);
-  const items = useMemo(() => (q.data ?? []).map(toItem), [q.data]);
+  const navigate = useNavigate();
+  const q = usePortfolio(hours);
+  const items = useMemo(() => (q.data ?? []).map((h) => toItem(h, hours)), [q.data, hours]);
   const counts = useMemo(() => {
     const c: Record<HealthStatus, number> = { red: 0, amber: 0, green: 0, nodata: 0 };
     for (const h of q.data ?? []) c[h.status]++;
     return c;
   }, [q.data]);
-
-  const strato = useMemo(
-    () => ({
-      data: (q.data ?? []).map((h) => ({ name: h.client.name, id: h.client.id, value: STATUS_LABEL[h.status] })),
-      colors: Object.fromEntries(
-        (Object.keys(STATUS_LABEL) as HealthStatus[]).map((s) => [STATUS_LABEL[s], resolveColor(STATUS_FILL[s])]),
-      ),
-    }),
-    [q.data],
-  );
 
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -107,7 +94,7 @@ export const CustomerHealth = () => {
   };
 
   const open = (id: string) => {
-    const next = new URLSearchParams({ hours: String(hours), ...(isLive ? { mode: "live" } : {}) });
+    const next = new URLSearchParams({ hours: String(hours) });
     navigate(`/problems/${id}?${next.toString()}`);
   };
 
@@ -118,9 +105,6 @@ export const CustomerHealth = () => {
           <Flex flexDirection="column" gap={4} style={{ maxWidth: 640 }}>
             <Flex alignItems="center" gap={8}>
               <Heading level={2}>Customer health</Heading>
-              <Chip size="condensed" color={isLive ? "success" : "primary"}>
-                {isLive ? "Live data" : "Demo data"}
-              </Chip>
             </Flex>
             <Paragraph style={{ color: Colors.Text.Neutral.Subdued }}>
               Each hexagon is one client, from the OpenTelemetry <code>{OTEL.clientDim}</code> dimension. Hover to see
@@ -135,9 +119,6 @@ export const CustomerHealth = () => {
               options={TIMEFRAMES.map((t) => ({ value: String(t.hours), label: t.label }))}
               onChange={(v) => update({ hours: v })}
             />
-            <Switch value={isLive} onChange={(v) => update({ mode: v ? "live" : "demo" })}>
-              Live data
-            </Switch>
           </Flex>
         </Flex>
       </Surface>
@@ -177,36 +158,12 @@ export const CustomerHealth = () => {
           ) : (
             <HexGrid items={items} onSelect={(item) => open(item.id)} />
           )}
-        </Flex>
-      </Surface>
-
-      <Surface padding={16}>
-        <Flex flexDirection="column" gap={12}>
-          <Flex flexDirection="column" gap={4}>
-            <Heading level={4}>Strato HoneycombChart (for comparison)</Heading>
-            <Paragraph style={{ color: Colors.Text.Neutral.Subdued, maxWidth: 760 }}>
-              The same data in Dynatrace&apos;s built-in honeycomb. It has no logos, and a click opens an action menu
-              (&quot;View issues&quot;) instead of going straight to the issues screen. Hover for the built-in tooltip.
-            </Paragraph>
-          </Flex>
-          {!q.isLoading && !q.error && strato.data.length > 0 && (
-            <HoneycombChart
-              data={strato.data}
-              colorScheme={strato.colors}
-              shape="hexagon"
-              labelsDisplay="name"
-              height={280}
-              seriesActions={(tile) => {
-                const id = typeof tile.id === "string" ? tile.id : "";
-                return (
-                  <ChartSeriesAction>
-                    <ChartSeriesAction.Item disabled={!id} onSelect={() => open(id)}>
-                      View issues
-                    </ChartSeriesAction.Item>
-                  </ChartSeriesAction>
-                );
-              }}
-            />
+          {!q.isLoading && !q.error && items.some((i) => i.status === "nodata") && (
+            <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
+              No {OTEL.clientDim} value in the last {hours}h matches{" "}
+              {items.filter((i) => i.status === "nodata").map((i) => i.label).join(", ")}. Values found in the data:{" "}
+              {items.filter((i) => i.status !== "nodata").map((i) => i.label).join(", ") || "none"}.
+            </Text>
           )}
         </Flex>
       </Surface>

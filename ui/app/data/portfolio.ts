@@ -1,11 +1,13 @@
 import { useMemo } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
-import { CLIENTS, REAL_CLIENTS, findClient, makeClient, type ClientConfig } from "../config/clients";
-import { demoRaw } from "./demo";
-import { groupByClient, statsFromRaw, summarise, type ClientHealthSummary } from "./otel";
+import { REAL_CLIENTS, findClient, makeClient, type ClientConfig } from "../config/clients";
+import { groupByClient, summarise, type ClientHealthSummary } from "./otel";
 import { otelChecksQuery, otelHostsQuery } from "./queries";
 import type { HealthStatus, Loadable } from "./types";
 import { live } from "./useClientHealth";
+
+/** Grail returns at most 1000 records unless asked: with many clients the later ones were cut off. */
+const MAX_ROWS = 50000;
 
 const SEVERITY: Record<HealthStatus, number> = { red: 0, amber: 1, green: 2, nodata: 3 };
 
@@ -18,27 +20,15 @@ export const bySeverity = (a: ClientHealthSummary, b: ClientHealthSummary) =>
 /**
  * Health of every client, for the honeycomb.
  *
- * Live: clients are discovered from the OpenTelemetry `client` dimension (one query for host
- * memory, one for HTTP checks). Configured clients with no data show as "No data" so a
- * mismatch is visible. Demo: the configured clients plus the demo placeholders.
+ * Clients are discovered from the OpenTelemetry `client` dimension (one query for host memory, one for
+ * HTTP checks). Configured clients with no data show as "No data" so a mismatch is visible.
  */
-export function usePortfolio(hours: number, isLive: boolean): Loadable<ClientHealthSummary[]> {
-  const hostsQ = useDql(otelHostsQuery(hours), { enabled: isLive });
-  const checksQ = useDql(otelChecksQuery(hours), { enabled: isLive });
-
-  const demo = useMemo(
+export function usePortfolio(hours: number): Loadable<ClientHealthSummary[]> {
+  const hostsQ = useDql({ query: otelHostsQuery(hours), maxResultRecords: MAX_ROWS });
+  const checksQ = useDql({ query: otelChecksQuery(hours), maxResultRecords: MAX_ROWS });
+  return useMemo(
     () =>
-      isLive
-        ? undefined
-        : CLIENTS.filter((c) => c.id !== "general")
-            .map((c) => summarise(c, statsFromRaw(demoRaw(c, hours), c.name)))
-            .sort(bySeverity),
-    [isLive, hours],
-  );
-
-  const l = useMemo(
-    () =>
-      live(isLive, [hostsQ, checksQ], ([h, c]) => {
+      live([hostsQ, checksQ], ([h, c]) => {
         const out: ClientHealthSummary[] = [];
         const seen = new Set<string>();
         for (const o of groupByClient(h, c)) {
@@ -49,10 +39,8 @@ export function usePortfolio(hours: number, isLive: boolean): Loadable<ClientHea
         for (const cfg of REAL_CLIENTS) if (!seen.has(cfg.id)) out.push(summarise(cfg, undefined));
         return out.sort(bySeverity);
       }),
-    [isLive, hostsQ, checksQ],
+    [hostsQ, checksQ],
   );
-
-  return isLive ? l : { data: demo, isLoading: false };
 }
 
 /** Looks a client up among the portfolio (so clients found only in the data resolve too). */

@@ -1,6 +1,6 @@
 /**
  * Turns OpenTelemetry host and HTTP-check metrics into client health.
- * Pure functions, shared by live mode and demo mode.
+ * Pure functions: query rows in, issues, incidents and health out.
  */
 import { OTEL, type ClientConfig } from "../config/clients";
 import type {
@@ -8,13 +8,14 @@ import type {
   CheckStat,
   ClientOtel,
   ClientRaw,
-  EndpointStats,
+  ConnectedPcs,
   HealthStatus,
   HostStat,
   Issue,
   NamedSeries,
   RawPoint,
   SiteConnectivity,
+  Ticket,
 } from "./types";
 import { num, numOrNull, str, toRaw, type Rec } from "./util";
 
@@ -129,13 +130,25 @@ export function issuesOf(o: ClientOtel): Issue[] {
       host: h.host,
       lob: h.lob,
       detail: `Memory ${Math.round(level)}%`,
+      probes: 1,
+      probeHosts: [h.host],
     });
   }
 
+  // One issue per URL + status code: the same failure seen from many probe hosts is one problem.
+  const http = new Map<string, Issue & { hostSet: Set<string> }>();
   for (const c of o.checks) {
     if (c.code < OTEL.httpFailFrom || c.total <= 0) continue;
-    issues.push({
-      id: `http:${c.host}:${c.url}:${c.code}`,
+    const id = `http:${c.url}:${c.code}`;
+    const cur = http.get(id);
+    if (cur) {
+      cur.probes += 1;
+      cur.hostSet.add(c.host);
+      cur.active = cur.active || c.last > 0;
+      continue;
+    }
+    http.set(id, {
+      id,
       kind: "http",
       severity: c.code >= OTEL.httpCriticalFrom ? "critical" : "warning",
       active: c.last > 0,
@@ -143,8 +156,16 @@ export function issuesOf(o: ClientOtel): Issue[] {
       host: c.host,
       lob: c.lob,
       detail: `HTTP ${c.code}`,
+      probes: 1,
+      probeHosts: [],
+      hostSet: new Set([c.host]),
     });
   }
+  for (const { hostSet, ...i } of http.values()) issues.push({
+      ...i,
+      probeHosts: [...hostSet],
+      detail: hostSet.size > 1 ? `${i.detail} · ${hostSet.size} hosts` : i.detail,
+    });
 
   // Active before recovered, critical before warning.
   const rank = (i: Issue) => (i.active ? 0 : 2) + (i.severity === "critical" ? 0 : 1);
@@ -157,6 +178,12 @@ export interface ClientHealthSummary {
   issues: Issue[];
   /** Issues still happening. The badge on the honeycomb. */
   active: number;
+  /** Issues that happened in the window but are no longer active. */
+  recovered: number;
+  /** Raw failing probe series behind the active HTTP issues. */
+  activeProbes: number;
+  /** Probe hosts affected by active HTTP issues. */
+  activeHosts: number;
   critical: number;
   warning: number;
   hosts: number;
@@ -181,6 +208,9 @@ export function summarise(client: ClientConfig, o: ClientOtel | undefined): Clie
       status: "nodata",
       issues: [],
       active: 0,
+      recovered: 0,
+      activeProbes: 0,
+      activeHosts: 0,
       critical: 0,
       warning: 0,
       hosts: 0,
@@ -200,6 +230,9 @@ export function summarise(client: ClientConfig, o: ClientOtel | undefined): Clie
     status: critical > 0 ? "red" : warning > 0 ? "amber" : "green",
     issues,
     active: active.length,
+    recovered: issues.length - active.length,
+    activeProbes: sum(active.filter((i) => i.kind === "http").map((i) => i.probes)),
+    activeHosts: new Set(active.filter((i) => i.kind === "http").flatMap((i) => i.probeHosts)).size,
     critical,
     warning,
     hosts: o.hosts.length,
@@ -266,24 +299,120 @@ export function connectivity(raw: ClientRaw): { sites: SiteConnectivity[]; serie
 }
 
 /** Share of the client's hosts that reported memory in each bin. */
-export function endpointStats(raw: ClientRaw): EndpointStats {
-  const total = raw.hosts.length;
-  const bins = Math.max(0, ...raw.hosts.map((h) => h.points.length));
-  const points = [];
-  for (let i = 0; i < bins; i++) {
-    const ref = raw.hosts.find((h) => h.points[i])?.points[i];
-    if (!ref) continue;
-    const online = raw.hosts.filter((h) => h.points[i]?.value != null).length;
-    points.push({ start: ref.start, end: ref.end, value: total ? (online / total) * 100 : 0 });
+export function connectedPcs(raw: ClientRaw): ConnectedPcs {
+  // A PC is connected when it sent data in either of the two newest bins (the newest is often still filling up).
+  const offline: ConnectedPcs["offline"] = [];
+  let connected = 0;
+  for (const h of raw.hosts) {
+    const n = h.points.length;
+    const recent = h.points.slice(Math.max(0, n - 2));
+    if (recent.some((p) => p.value !== null)) {
+      connected++;
+      continue;
+    }
+    const seen = [...h.points].reverse().find((p) => p.value !== null);
+    offline.push({ host: h.host, lob: h.lob, lastSeen: seen?.end ?? null });
   }
-  // The newest bin is often still filling up, so read "now" from the one before it.
-  const now = points.length > 2 ? points[points.length - 2] : points[points.length - 1];
-  const onlinePct = now?.value ?? 0;
-  return {
-    onlinePct,
-    onlineHosts: Math.round((onlinePct / 100) * total),
-    totalHosts: total,
-    onlineSeries: [{ name: "Hosts reporting %", points }],
-    hosts: statsFromRaw(raw, "").hosts,
-  };
+  const total = raw.hosts.length;
+  offline.sort((a, b) => (b.lastSeen?.getTime() ?? 0) - (a.lastSeen?.getTime() ?? 0));
+  return { total, connected, pct: total ? (connected / total) * 100 : 0, offline };
+}
+
+/* ------------------------------------------------------------------ incidents */
+
+interface Run {
+  from: number;
+  to: number;
+  peak: number;
+}
+
+/**
+ * Stretches of bins where `bad` holds. A one-bin gap is bridged so a flapping check
+ * counts as one incident, not many.
+ */
+function runsOf(points: RawPoint[], bad: (v: number) => boolean): Run[] {
+  const hits: number[] = [];
+  points.forEach((p, i) => {
+    if (p.value !== null && bad(p.value)) hits.push(i);
+  });
+  const out: Run[] = [];
+  for (const i of hits) {
+    const last = out[out.length - 1];
+    const v = points[i].value ?? 0;
+    if (last && i - last.to <= 2) {
+      last.to = i;
+      last.peak = Math.max(last.peak, v);
+    } else {
+      out.push({ from: i, to: i, peak: v });
+    }
+  }
+  return out;
+}
+
+const lastDataIndex = (points: RawPoint[]) => {
+  for (let i = points.length - 1; i >= 0; i--) if (points[i].value !== null) return i;
+  return -1;
+};
+
+/**
+ * Incidents of one client (or of all clients) over the timeframe, from the OpenTelemetry series:
+ * every stretch of a failing HTTP check (status >= httpFailFrom) or of a host at/over the memory
+ * warning level. An incident is active if it runs up to the newest data, otherwise recovered.
+ * Critical (HTTP >= httpCriticalFrom, or memory >= memCritPct) is a P1, anything else a P2.
+ * Returns tickets so the same time-to-fix and SLA maths as before applies.
+ */
+export function incidentsFromRaw(raw: ClientRaw): Ticket[] {
+  const found: Omit<Ticket, "id">[] = [];
+
+  for (const h of raw.hosts) {
+    const end = lastDataIndex(h.points);
+    for (const r of runsOf(h.points, (v) => v >= OTEL.memWarnPct)) {
+      const active = r.to >= end;
+      found.push({
+        title: `Host memory ${Math.round(r.peak)}% · ${h.host}`,
+        priority: r.peak >= OTEL.memCritPct ? "P1" : "P2",
+        degradation: false,
+        status: active ? "ACTIVE" : "CLOSED",
+        start: h.points[r.from].start,
+        end: active ? undefined : h.points[r.to].end,
+        rootCause: h.host,
+      });
+    }
+  }
+
+  // One incident per URL and status code, however many probe hosts see it: their bins are added up.
+  const byUrlCode = new Map<string, { url: string; code: number; hosts: Set<string>; points: RawPoint[] }>();
+  for (const c of raw.checks) {
+    if (c.code < OTEL.httpFailFrom) continue;
+    const key = `${c.url}|${c.code}`;
+    const g = byUrlCode.get(key);
+    if (!g) {
+      byUrlCode.set(key, { url: c.url, code: c.code, hosts: new Set([c.host]), points: c.points });
+      continue;
+    }
+    g.hosts.add(c.host);
+    g.points = g.points.map((p, i) => {
+      const o = c.points[i]?.value ?? null;
+      return { ...p, value: p.value === null && o === null ? null : (p.value ?? 0) + (o ?? 0) };
+    });
+  }
+  for (const g of byUrlCode.values()) {
+    const end = lastDataIndex(g.points);
+    for (const r of runsOf(g.points, (v) => v > 0)) {
+      const active = r.to >= end;
+      found.push({
+        title: `HTTP ${g.code} · ${shortUrl(g.url)}`,
+        priority: g.code >= OTEL.httpCriticalFrom ? "P1" : "P2",
+        degradation: false,
+        status: active ? "ACTIVE" : "CLOSED",
+        start: g.points[r.from].start,
+        end: active ? undefined : g.points[r.to].end,
+        rootCause: [...g.hosts].join(", "),
+      });
+    }
+  }
+
+  return found
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
+    .map((t, i) => ({ ...t, id: `INC-${String(i + 1).padStart(3, "0")}` }));
 }

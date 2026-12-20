@@ -1,11 +1,9 @@
 import { useMemo } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
 import type { ClientConfig, Priority } from "../config/clients";
-import { demoRaw, demoTickets, type Selection } from "./demo";
 import { rawFromRecords } from "./otel";
-import { clientChecksQuery, clientHostsQuery, ticketsQuery } from "./queries";
-import { computeTicketStats } from "./stats";
-import type { ClientRaw, Loadable, Ticket, TicketStats } from "./types";
+import { clientChecksQuery, clientHostsQuery, problemNamesQuery, problemsQuery } from "./queries";
+import type { ClientRaw, Loadable, Ticket } from "./types";
 import { date, str, type Rec } from "./util";
 
 /**
@@ -27,14 +25,13 @@ const errorOf = (e: unknown) =>
 
 /** Combines one or more DQL results into a Loadable; maps their records once all have arrived. */
 export function live<T>(
-  enabled: boolean,
   results: { data?: { records: (Rec | null)[] } | undefined; isLoading: boolean; error?: unknown }[],
   map: (records: Rec[][]) => T,
 ): Loadable<T> {
   const isLoading = results.some((r) => r.isLoading);
   const error = results.map((r) => errorOf(r.error)).find(Boolean);
-  if (!enabled || isLoading || error || results.some((r) => !r.data)) {
-    return { data: undefined, isLoading: enabled && isLoading, error };
+  if (isLoading || error || results.some((r) => !r.data)) {
+    return { data: undefined, isLoading, error };
   }
   return {
     data: map(results.map((r) => (r.data?.records ?? []).filter((x): x is Rec => x !== null))),
@@ -55,29 +52,33 @@ export function recordToTicket(r: Rec): Ticket {
     rootCause: str(r.root_cause_entity_name) || undefined,
     rootCauseEntityId: str(r.root_cause_entity_id) || undefined,
     problemId: str(r["event.id"]) || undefined,
+    description: str(r["event.description"]) || undefined,
+    tags: Array.isArray(r.entity_tags) ? (r.entity_tags as unknown[]).filter((x): x is string => typeof x === "string") : [],
   };
 }
 
-/** Davis problems of one client, as tickets. */
-export function useTickets(sel: Selection, isLive: boolean): Loadable<TicketStats> {
-  const q = useDql(ticketsQuery(sel), { enabled: isLive });
-  const demo = useMemo(() => (isLive ? undefined : demoTickets(sel)), [sel, isLive]);
-  const l = useMemo(
-    () => live(isLive, [q], ([rows]) => computeTicketStats(rows.map(recordToTicket), sel.hours)),
-    [isLive, q, sel.hours],
+/** Davis problems in the timeframe, from dt.davis.problems. */
+export function useProblems(hours: number): Loadable<Ticket[]> {
+  const q = useDql(problemsQuery(hours));
+  // Optional: names of the affected entities. If this query fails, problems are still matched by tag.
+  const namesQ = useDql(problemNamesQuery(hours));
+  return useMemo(
+    () =>
+      live([q], ([rows]) => {
+        const names = new Map<string, string>();
+        for (const r of (namesQ.data?.records ?? []) as (Rec | null)[]) {
+          if (r && str(r.display_id) && str(r.affectedName)) names.set(str(r.display_id), str(r.affectedName));
+        }
+        return rows.map(recordToTicket).map((p) => ({ ...p, affectedName: names.get(p.id) }));
+      }),
+    [q, namesQ.data],
   );
-  return isLive ? l : { data: demo, isLoading: false };
 }
 
 /** OpenTelemetry host memory and HTTP-check timeseries of one client (General = all clients). */
-export function useClientRaw(client: ClientConfig, hours: number, isLive: boolean): Loadable<ClientRaw> {
+export function useClientRaw(client: ClientConfig, hours: number): Loadable<ClientRaw> {
   const name = client.id === "general" ? null : client.name;
-  const hostsQ = useDql(clientHostsQuery(name, hours), { enabled: isLive });
-  const checksQ = useDql(clientChecksQuery(name, hours), { enabled: isLive });
-  const demo = useMemo(() => (isLive ? undefined : demoRaw(client, hours)), [client, hours, isLive]);
-  const l = useMemo(
-    () => live(isLive, [hostsQ, checksQ], ([h, c]) => rawFromRecords(h, c)),
-    [isLive, hostsQ, checksQ],
-  );
-  return isLive ? l : { data: demo, isLoading: false };
+  const hostsQ = useDql({ query: clientHostsQuery(name, hours), maxResultRecords: 50000 });
+  const checksQ = useDql({ query: clientChecksQuery(name, hours), maxResultRecords: 50000 });
+  return useMemo(() => live([hostsQ, checksQ], ([h, c]) => rawFromRecords(h, c)), [hostsQ, checksQ]);
 }

@@ -13,6 +13,9 @@ export const Header = () => {
         <AppHeader.NavigationItem as={Link} to="/client">
           Client detail
         </AppHeader.NavigationItem>
+        <AppHeader.NavigationItem as={Link} to="/traceroute">
+          Trace route
+        </AppHeader.NavigationItem>
       </AppHeader.Navigation>
     </AppHeader>
   );

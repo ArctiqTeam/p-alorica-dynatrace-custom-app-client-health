@@ -11,12 +11,15 @@ export const FilterSelect = ({
   options,
   onChange,
   width = 180,
+  searchable = false,
 }: {
   label: string;
   value: string;
   options: { value: string; label: string }[];
   onChange: (v: string) => void;
   width?: number;
+  /** Adds a search box to the dropdown. */
+  searchable?: boolean;
 }) => (
   <Flex flexDirection="column" gap={2} style={{ width }}>
     <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
@@ -29,6 +32,7 @@ export const FilterSelect = ({
       }}
       aria-label={label}
     >
+      {searchable && <Select.Filter />}
       <Select.Content>
         {options.map((o) => (
           <Select.Option key={o.value} value={o.value}>

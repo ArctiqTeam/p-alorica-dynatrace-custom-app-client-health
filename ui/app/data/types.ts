@@ -13,7 +13,13 @@ export interface Ticket {
   end?: Date;
   rootCause?: string;
   rootCauseEntityId?: string;
+  /** Long internal Davis id (event.id); the Problems app card is keyed by it. */
   problemId?: string;
+  description?: string;
+  /** Name of the first affected entity (resolved separately; the problem itself only carries ids). */
+  affectedName?: string;
+  /** Entity tags of the problem, e.g. "Client:T-Mobile". */
+  tags?: string[];
 }
 
 export interface TicketStats {
@@ -109,6 +115,15 @@ export interface Issue {
   lob: string;
   /** Short description, e.g. "HTTP 503" or "Memory 97%". */
   detail: string;
+  /** Failing probe series merged into this issue (hosts x checks); 1 for memory. */
+  probes: number;
+  /** Distinct hosts affected. */
+  probeHosts: string[];
+}
+
+/** An issue plus the Davis problem it was matched to, if any. */
+export interface LinkedIssue extends Issue {
+  problem?: Ticket;
 }
 
 /* ------------------------------------------------------------------ Detail panels */
@@ -139,12 +154,13 @@ export interface SiteConnectivity {
   availabilityPct: number;
 }
 
-export interface EndpointStats {
-  onlinePct: number;
-  onlineHosts: number;
-  totalHosts: number;
-  onlineSeries: NamedSeries[];
-  hosts: HostStat[];
+/** PCs (hosts running the OpenTelemetry collector) of a client, and how many are connected now. */
+export interface ConnectedPcs {
+  total: number;
+  connected: number;
+  pct: number;
+  /** PCs that have reported in the timeframe but not in the latest data. */
+  offline: { host: string; lob: string; lastSeen: Date | null }[];
 }
 
 export interface Loadable<T> {

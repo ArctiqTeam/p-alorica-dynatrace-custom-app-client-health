@@ -5,6 +5,7 @@ import { Header } from "./components/Header";
 import { ClientHealth } from "./pages/ClientHealth";
 import { CustomerHealth } from "./pages/CustomerHealth";
 import { Problems } from "./pages/Problems";
+import { TraceRoute } from "./pages/TraceRoute";
 
 export const App = () => {
   return (
@@ -16,6 +17,7 @@ export const App = () => {
         <Routes>
           <Route path="/" element={<CustomerHealth />} />
           <Route path="/client" element={<ClientHealth />} />
+          <Route path="/traceroute" element={<TraceRoute />} />
           <Route path="/problems/:clientId" element={<Problems />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

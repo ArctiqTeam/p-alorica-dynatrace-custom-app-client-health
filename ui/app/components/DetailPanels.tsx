@@ -1,6 +1,6 @@
 import React from "react";
 import { Flex } from "@dynatrace/strato-components/layouts";
-import { Text } from "@dynatrace/strato-components/typography";
+import { Link as StratoLink, Text } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Chip } from "@dynatrace/strato-components/content";
 import { DataTable, type DataTableColumnDef } from "@dynatrace/strato-components/tables";
@@ -14,11 +14,13 @@ import {
   NetworkIcon,
 } from "@dynatrace/strato-icons";
 import { OTEL } from "../config/clients";
+import { STATUS_FILL } from "./HexGrid";
+import { problemUrl } from "../data/links";
 import type {
   AppHealthRow,
-  EndpointStats,
-  HostStat,
+  ConnectedPcs,
   Issue,
+  LinkedIssue,
   Loadable,
   NamedSeries,
   SiteConnectivity,
@@ -36,7 +38,7 @@ const mono = { fontVariantNumeric: "tabular-nums" } as const;
 
 /* ------------------------------------------------------------------- issues */
 
-type IssueRow = Issue & Record<string, unknown>;
+type IssueRow = LinkedIssue & Record<string, unknown>;
 
 const issueColumns: DataTableColumnDef<IssueRow>[] = [
   {
@@ -73,10 +75,60 @@ const issueColumns: DataTableColumnDef<IssueRow>[] = [
   { id: "lob", header: "LOB", accessor: (r: IssueRow) => r.lob || "–", width: 120 },
 ];
 
-/** OpenTelemetry issues: failing HTTP checks and hosts with high memory. */
-export const IssuesTable = ({ issues, height = 300 }: { issues: Issue[]; height?: number }) => (
+/** Link to the Davis problem an issue was matched to (the Problems app card). */
+const problemColumn: DataTableColumnDef<IssueRow> = {
+  id: "problem",
+  header: "Davis problem",
+  accessor: (r: IssueRow) => r.problem?.id ?? "–",
+  width: 300,
+  cell: ({ rowData }) =>
+    rowData.problem ? (
+      <Flex gap={6} alignItems="baseline" style={{ minWidth: 0 }}>
+        <StratoLink
+          href={problemUrl(rowData.problem)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open problem ${rowData.problem.id} in the Problems app`}
+          style={{ whiteSpace: "nowrap" }}
+        >
+          {rowData.problem.id}
+        </StratoLink>
+        <Text
+          textStyle="small"
+          style={{ color: Colors.Text.Neutral.Subdued, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          title={rowData.problem.title}
+        >
+          {rowData.problem.title}
+        </Text>
+      </Flex>
+    ) : (
+      <Text style={{ color: Colors.Text.Neutral.Subdued }} title="No Davis problem matches this host, URL or client">
+        none
+      </Text>
+    ),
+};
+
+/**
+ * OpenTelemetry issues: failing HTTP checks and hosts with high memory. With `linked`, each row also
+ * shows the Davis problem it belongs to, as a link to the problem card.
+ */
+export const IssuesTable = ({
+  issues,
+  height = 300,
+  linked = false,
+}: {
+  issues: (Issue | LinkedIssue)[];
+  height?: number;
+  linked?: boolean;
+}) => (
   <div style={{ height }}>
-    <DataTable data={issues as IssueRow[]} columns={issueColumns} sortable fullHeight variant={{ rowDensity: "condensed" }}>
+    <DataTable
+      data={issues as IssueRow[]}
+      columns={linked ? [issueColumns[0], problemColumn, ...issueColumns.slice(1)] : issueColumns}
+      sortable
+      fullHeight
+      variant={{ rowDensity: "condensed" }}
+    >
       <DataTable.EmptyState>No issues: no failing HTTP checks and no host over the memory limit.</DataTable.EmptyState>
     </DataTable>
   </div>
@@ -239,73 +291,70 @@ export const ConnectivityPanel = ({
 
 /* --------------------------------------------------------------- endpoints */
 
-export const EndpointsPanel = ({ q }: { q: Loadable<EndpointStats> }) => {
+/** Connected PCs: how many of the client's PCs are reporting now, and the share. */
+export const ConnectedPcsPanel = ({ q }: { q: Loadable<ConnectedPcs> }) => {
   const d = q.data;
+  const color = !d ? undefined : d.pct >= 95 ? STATUS_FILL.green : d.pct >= 80 ? STATUS_FILL.amber : STATUS_FILL.red;
   return (
-    <Tile title="Agent endpoints" icon={<HostsIcon />} isLoading={q.isLoading} error={q.error} minHeight={340}>
-      {d && d.totalHosts > 0 ? (
-        <Flex flexDirection="column" gap={12}>
-          <BigStat
-            value={fmt.pct(d.onlinePct)}
-            caption={`hosts reporting · ${fmt.int(d.onlineHosts)} of ${fmt.int(d.totalHosts)} with the OpenTelemetry collector`}
-          />
-          <TimeseriesChart data={toTimeseries(d.onlineSeries)} variant="area" gapPolicy="connect" height={180}>
-            <TimeseriesChart.YAxis min="data-min" max={100} />
-            <TimeseriesChart.Legend hidden />
-          </TimeseriesChart>
+    <Tile title="Connected PCs" icon={<HostsIcon />} isLoading={q.isLoading} error={q.error} minHeight={340}>
+      {d && d.total > 0 ? (
+        <Flex flexDirection="column" gap={16}>
+          <Flex alignItems="flex-end" justifyContent="space-between" gap={16} flexWrap="wrap">
+            <BigStat
+              value={fmt.int(d.connected)}
+              caption={`of ${fmt.int(d.total)} PCs connected${d.offline.length ? ` · ${fmt.int(d.offline.length)} not reporting` : ""}`}
+            />
+            <BigStat value={fmt.pct(d.pct, d.pct === 100 || d.pct === 0 ? 0 : 1)} color={color} caption="connected" />
+          </Flex>
+          <div
+            role="progressbar"
+            aria-label="Connected PCs"
+            aria-valuenow={Math.round(d.pct)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            style={{
+              height: 14,
+              borderRadius: 7,
+              overflow: "hidden",
+              background: Colors.Background.Surface.Default,
+              border: `1px solid ${Colors.Border.Neutral.Default}`,
+            }}
+          >
+            <div style={{ width: `${d.pct}%`, height: "100%", background: color, transition: "width 0.3s" }} />
+          </div>
+          {d.offline.length > 0 && (
+            <Flex flexDirection="column" gap={4}>
+              <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued, fontWeight: 600 }}>
+                Not reporting
+              </Text>
+              <div style={{ maxHeight: 180 }}>
+                <DataTable
+                  data={d.offline}
+                  columns={offlineColumns}
+                  sortable
+                  fullHeight
+                  variant={{ rowDensity: "condensed" }}
+                />
+              </div>
+            </Flex>
+          )}
         </Flex>
       ) : (
-        <Text style={{ color: Colors.Text.Neutral.Subdued }}>No hosts report {OTEL.memoryMetric} for this client.</Text>
+        <Text style={{ color: Colors.Text.Neutral.Subdued }}>No PCs report {OTEL.memoryMetric} for this client.</Text>
       )}
     </Tile>
   );
 };
 
-/* ------------------------------------------------------------------- hosts */
+type OfflineRow = ConnectedPcs["offline"][number] & Record<string, unknown>;
 
-type HostRow = HostStat & Record<string, unknown>;
-
-const memCell = ({ value }: { value: unknown }) => {
-  const v = Number(value);
-  return (
-    <Text
-      style={{
-        ...mono,
-        fontWeight: v >= OTEL.memWarnPct ? 600 : undefined,
-        color:
-          v >= OTEL.memCritPct
-            ? Colors.Text.Critical.Default
-            : v >= OTEL.memWarnPct
-              ? Colors.Text.Warning.Default
-              : undefined,
-      }}
-    >
-      {v.toFixed(1)}%
-    </Text>
-  );
-};
-
-const hostColumns: DataTableColumnDef<HostRow>[] = [
-  { id: "host", header: "Host", accessor: "host" },
-  { id: "lob", header: "LOB", accessor: (r: HostRow) => r.lob || "–" },
-  { id: "memLast", header: "Memory now", accessor: "memLast", alignment: "right", cell: memCell },
-  { id: "memAvg", header: "Memory avg", accessor: "memAvg", alignment: "right", cell: memCell },
-  { id: "memMax", header: "Memory peak", accessor: "memMax", alignment: "right", cell: memCell },
+const offlineColumns: DataTableColumnDef<OfflineRow>[] = [
+  { id: "host", header: "PC", accessor: "host" },
+  { id: "lob", header: "LOB", accessor: (r: OfflineRow) => r.lob || "–", width: 120 },
+  {
+    id: "lastSeen",
+    header: "Last seen",
+    accessor: (r: OfflineRow) => (r.lastSeen ? fmt.ago(r.lastSeen) : "not in this timeframe"),
+    width: 170,
+  },
 ];
-
-export const HostsPanel = ({ q }: { q: Loadable<EndpointStats> }) => (
-  <Tile title="Hosts · memory utilisation" icon={<HostsIcon />} isLoading={q.isLoading} error={q.error} minHeight={200}>
-    <div style={{ maxHeight: 360, display: "flex", flexDirection: "column" }}>
-      <DataTable
-        data={(q.data?.hosts ?? []) as HostRow[]}
-        columns={hostColumns}
-        sortable
-        variant={{ rowDensity: "condensed" }}
-        defaultSortBy={[{ id: "memLast", desc: true }]}
-      >
-        <DataTable.EmptyState>No hosts report memory for this client.</DataTable.EmptyState>
-      </DataTable>
-    </div>
-  </Tile>
-);
-

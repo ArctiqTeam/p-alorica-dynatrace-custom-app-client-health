@@ -7,16 +7,16 @@ import { Breadcrumbs } from "@dynatrace/strato-components/navigation";
 import { Chip } from "@dynatrace/strato-components/content";
 import { DataTable, type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import Colors from "@dynatrace/strato-design-tokens/colors";
-import { getEnvironmentUrl } from "@dynatrace-sdk/app-environment";
 import { openApp } from "@dynatrace-sdk/navigation";
-import { GENERAL, TIMEFRAMES, type Priority } from "../config/clients";
+import { TIMEFRAMES, type Priority } from "../config/clients";
 import { FilterSelect } from "../components/FilterSelect";
 import { IssuesTable } from "../components/DetailPanels";
 import { Logo, STATUS_FILL } from "../components/HexGrid";
 import { BigStat, Tile, fmt } from "../components/Tile";
+import { hasClientTag, linkIssues, problemUrl } from "../data/links";
 import { usePortfolio } from "../data/portfolio";
 import type { Ticket } from "../data/types";
-import { useTickets } from "../data/useClientHealth";
+import { useProblems } from "../data/useClientHealth";
 
 type Row = Ticket & Record<string, unknown>;
 
@@ -25,22 +25,6 @@ const PRIORITY_COLOR: Record<Priority, "critical" | "warning" | "neutral"> = {
   P2: "warning",
   P3: "neutral",
 };
-
-const environmentUrl = () => {
-  try {
-    return getEnvironmentUrl().replace(/\/$/, "");
-  } catch {
-    return window.location.origin;
-  }
-};
-
-/**
- * Deep link to the problem card in the Dynatrace Problems app. The card is keyed by the
- * long internal problem id (event.id), not the P-… number. Demo problems have no such id,
- * so they open the Problems app list instead.
- */
-export const problemUrl = (t: Ticket) =>
-  `${environmentUrl()}/ui/apps/dynatrace.davis.problems/${t.problemId ? `problem/${encodeURIComponent(t.problemId)}` : ""}`;
 
 const davisColumns: DataTableColumnDef<Row>[] = [
   {
@@ -71,7 +55,7 @@ const davisColumns: DataTableColumnDef<Row>[] = [
     accessor: "id",
     width: 140,
     cell: ({ value, rowData }) => (
-      <StratoLink href={problemUrl(rowData)} aria-label={`Open problem ${String(value)} in the Problems app`}>
+      <StratoLink href={problemUrl(rowData)} target="_blank" rel="noopener noreferrer" aria-label={`Open problem ${String(value)} in the Problems app`}>
         {String(value)}
       </StratoLink>
     ),
@@ -95,27 +79,35 @@ export const Problems = () => {
   const { clientId } = useParams();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const isLive = params.get("mode") === "live";
   const hoursParam = params.get("hours");
   const hours = TIMEFRAMES.some((t) => String(t.hours) === hoursParam) ? Number(hoursParam) : 24;
   const [state, setState] = useState("active");
 
-  const portfolio = usePortfolio(hours, isLive);
+  const portfolio = usePortfolio(hours);
   const health = portfolio.data?.find((h) => h.client.id === clientId);
   const client = health?.client;
 
-  // Davis problems are a second view; the issues above come from OpenTelemetry metrics.
-  const tickets = useTickets({ client: client ?? GENERAL, hours }, isLive && !!client);
-
-  const issues = useMemo(() => {
-    const all = health?.issues ?? [];
-    return state === "all" ? all : all.filter((i) => i.active === (state === "active"));
-  }, [health, state]);
-
-  const davisRows = useMemo(
-    () => (tickets.data ? ([...tickets.data.openTickets, ...tickets.data.closedTickets.slice(0, 25)] as Row[]) : []),
-    [tickets.data],
+  // Davis problems in the timeframe. Each issue is matched to its problem, so the row links to the card.
+  const baseIssues = useMemo(() => health?.issues ?? [], [health]);
+  const problems = useProblems(hours);
+  const linkedIssues = useMemo(
+    () => linkIssues(baseIssues, problems.data ?? [], client),
+    [baseIssues, problems.data, client],
   );
+
+  const issues = useMemo(
+    () => (state === "all" ? linkedIssues : linkedIssues.filter((i) => i.active === (state === "active"))),
+    [linkedIssues, state],
+  );
+
+  // Problems shown below: the ones matched to an issue, plus any tagged for this client.
+  const davisRows = useMemo(() => {
+    const matched = new Set(linkedIssues.flatMap((i) => (i.problem ? [i.problem.id] : [])));
+    const mine = (problems.data ?? []).filter(
+      (p) => matched.has(p.id) || (!!client && hasClientTag(p, client)),
+    );
+    return mine.sort((a, b) => Number(b.status === "ACTIVE") - Number(a.status === "ACTIVE") || b.start.getTime() - a.start.getTime()) as Row[];
+  }, [linkedIssues, problems.data, client]);
 
   const homeSearch = params.toString();
 
@@ -132,7 +124,7 @@ export const Problems = () => {
       <Flex flexDirection="column" gap={12} padding={32} alignItems="flex-start">
         <Heading level={2}>Client not found</Heading>
         <Paragraph>
-          {portfolio.error ?? `No client “${clientId}” was found in ${isLive ? "the OpenTelemetry data" : "the demo data"}.`}
+          {portfolio.error ?? `No client “${clientId}” was found in the OpenTelemetry data.`}
         </Paragraph>
         <Button onClick={() => navigate(`/?${homeSearch}`)}>Back to customer health</Button>
       </Flex>
@@ -168,15 +160,12 @@ export const Problems = () => {
                   </Chip.Prefix>
                   {statusLabel}
                 </Chip>
-                <Chip size="condensed" color={isLive ? "success" : "primary"}>
-                  {isLive ? "Live data" : "Demo data"}
-                </Chip>
               </Flex>
               <Text style={{ color: Colors.Text.Neutral.Subdued }}>{client.description}</Text>
             </Flex>
           </Flex>
           <Flex gap={8} flexWrap="wrap">
-            <Button onClick={() => navigate(`/client?client=${client.id}&hours=${hours}${isLive ? "&mode=live" : ""}`)}>
+            <Button onClick={() => navigate(`/client?client=${client.id}&hours=${hours}`)}>
               Client dashboard
             </Button>
             <Button onClick={() => openApp("dynatrace.davis.problems")}>Open in Problems app</Button>
@@ -190,7 +179,7 @@ export const Problems = () => {
           tone={health.critical ? "critical" : health.warning ? "warning" : health.status === "nodata" ? "neutral" : "success"}
           minHeight={120}
         >
-          <BigStat value={health.active} caption={`${health.critical} critical · ${health.warning} warning`} />
+          <BigStat value={health.active} caption={`${health.critical} critical · ${health.warning} warning · ${health.recovered} recovered`} />
         </Tile>
         <Tile title="HTTP checks failing" tone="neutral" minHeight={120}>
           <BigStat
@@ -206,7 +195,7 @@ export const Problems = () => {
         </Tile>
       </Grid>
 
-      <Tile title="Issues · from OpenTelemetry metrics" minHeight={300}>
+      <Tile title="Issues · from OpenTelemetry metrics" minHeight={300} isLoading={problems.isLoading}>
         <Flex gap={16} flexWrap="wrap" alignItems="flex-end">
           <FilterSelect
             label="State"
@@ -231,14 +220,19 @@ export const Problems = () => {
             }}
           />
         </Flex>
-        <IssuesTable issues={issues} height={360} />
+        <Text textStyle="small" style={{ color: problems.error ? Colors.Text.Critical.Default : Colors.Text.Neutral.Subdued }}>
+          {problems.error
+            ? `Davis problems could not be loaded: ${problems.error}`
+            : `Each issue links to the Davis problem for its host or URL, or else to a problem tagged Client:${client.name} that fits the issue. “none” means no problem matches. Loaded ${problems.data?.length ?? 0} Davis problems (${(problems.data ?? []).filter((p) => hasClientTag(p, client)).length} tagged for this client).`}
+        </Text>
+        <IssuesTable issues={issues} height={360} linked />
       </Tile>
 
-      <Tile title="Davis problems" isLoading={tickets.isLoading} error={tickets.error} minHeight={240}>
+      <Tile title="Davis problems" isLoading={problems.isLoading} error={problems.error} minHeight={240}>
         <div style={{ height: 300 }}>
           <DataTable data={davisRows} columns={davisColumns} sortable fullHeight variant={{ rowDensity: "condensed" }}>
             <DataTable.EmptyState>
-              No Davis problems for this client{client.tag ? ` (entities tagged ${client.tag})` : ""}.
+              No Davis problems matched this client (tagged Client:{client.name}).
             </DataTable.EmptyState>
           </DataTable>
         </div>
