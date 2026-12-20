@@ -1,0 +1,67 @@
+name: Deploy to Dynatrace
+
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   DT_APP_OAUTH_CLIENT_ID, DT_APP_OAUTH_CLIENT_SECRET
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits instead of racing the running one.
+concurrency:
+  group: deploy-dynatrace-${{ github.event_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check
+        run: npx tsc -p ui/tsconfig.json --noEmit
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: dynatrace
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # Dynatrace rejects a changed build under an already-installed version. The deployed version is the
+      # one in app.config.json plus the workflow run number on the patch part, so it always goes up.
+      - name: Set unique app version
+        run: |
+          node -e '
+            const fs = require("fs");
+            const c = JSON.parse(fs.readFileSync("app.config.json", "utf8"));
+            const [major, minor, patch] = c.app.version.split(".").map(Number);
+            c.app.version = `${major}.${minor}.${patch + Number(process.env.GITHUB_RUN_NUMBER)}`;
+            fs.writeFileSync("app.config.json", JSON.stringify(c, null, 2) + "\n");
+            console.log("Deploying version " + c.app.version);
+          '
+
+      - name: Deploy
+        env:
+          DT_APP_OAUTH_CLIENT_ID: ${{ secrets.DT_APP_OAUTH_CLIENT_ID }}
+          DT_APP_OAUTH_CLIENT_SECRET: ${{ secrets.DT_APP_OAUTH_CLIENT_SECRET }}
+        run: npm run deploy -- --non-interactive --no-open
