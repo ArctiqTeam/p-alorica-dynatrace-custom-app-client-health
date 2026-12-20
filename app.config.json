@@ -3,7 +3,7 @@
   "environmentUrl": "https://muh98239.apps.dynatrace.com/",
   "app": {
     "name": "Operations Client Health",
-    "version": "0.2.1",
+    "version": "0.3.14",
     "description": "Per-client ops health: tickets, SLA, app health, connectivity, endpoints",
     "id": "my.operations.client.health",
     "scopes": [
