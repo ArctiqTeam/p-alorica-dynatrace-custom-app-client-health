@@ -132,7 +132,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: ["Best Buy", "BestBuy"],
     applications: [],
-    logo: "./assets/logos/bby.svg",
+    logo: "./assets/logos/bby.png",
   },
 ];
 
