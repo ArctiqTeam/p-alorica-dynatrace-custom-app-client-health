@@ -75,7 +75,8 @@ timeseries checks = sum(${OTEL.httpMetric}),
 
 /**
  * Latency per hop of one client's traces: one row per probe host, destination, trigger and hop. The candidate hop
- * dimensions are all requested; the ones the metric doesn't have come back empty.
+ * dimensions are all requested; the ones the metric doesn't have come back empty. `seen` is the newest time
+ * bin with data: routes change over the day, so it tells the current hops from earlier ones.
  */
 export const traceQuery = (names: string[], hours: number) => {
   const dims = [TRACE.sourceDim, TRACE.destDim, TRACE.triggerDim, ...TRACE.hopIndexDims, ...TRACE.hopAddrDims];
@@ -84,6 +85,8 @@ timeseries v = avg(${TRACE.latencyMetric}),
   by:{${dims.map((d) => d).join(", ")}},
   filter: ${clientFilter(names)},
   ${from(hours)}
-| fieldsAdd avg = arrayAvg(v), last = arrayLast(v), peak = arrayMax(v)
-| fields ${dims.join(", ")}, avg, last, peak`;
+| fieldsAdd avg = arrayAvg(v), last = arrayLast(arrayRemoveNulls(v)), peak = arrayMax(v),
+            bins = if(isNotNull(v[]), iIndex())
+| fieldsAdd seen = arrayMax(bins)
+| fields ${dims.join(", ")}, avg, last, peak, seen`;
 };

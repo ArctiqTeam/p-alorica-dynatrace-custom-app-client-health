@@ -24,6 +24,7 @@ const HEALTH_CHIP: Record<HealthStatus, "success" | "warning" | "critical" | "ne
 const hopColumns: DataTableColumnDef<Hop>[] = [
   { id: "pos", header: "Hop", accessor: (h: Hop) => h.position, width: 70 },
   { id: "addr", header: "Address", accessor: (h: Hop) => h.address || "–" },
+  { id: "others", header: "Earlier addresses", accessor: (h: Hop) => h.others || "–", width: 150 },
   { id: "now", header: "Latency now", accessor: (h: Hop) => ms(h.latency), width: 130 },
   { id: "avg", header: "Average", accessor: (h: Hop) => ms(h.avg), width: 110 },
   { id: "peak", header: "Peak", accessor: (h: Hop) => ms(h.peak), width: 110 },
@@ -81,8 +82,8 @@ export const TracePanel = ({
         <Flex justifyContent="space-between" alignItems="flex-end" gap={16} flexWrap="wrap">
           <Flex flexDirection="column" gap={2}>
             <Heading level={4}>Network path</Heading>
-            <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-              Each dot is a hop, coloured by latency: green under {TRACE.latencyWarnMs} ms, amber from{" "}
+            <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued, maxWidth: 720 }}>
+              The latest trace. Each dot is a hop, coloured by latency: green under {TRACE.latencyWarnMs} ms, amber from{" "}
               {TRACE.latencyWarnMs} ms, red from {TRACE.latencyCritMs} ms. Dotted markers are hops that did not
               answer.
             </Text>

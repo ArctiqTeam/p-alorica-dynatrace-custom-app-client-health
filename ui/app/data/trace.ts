@@ -15,6 +15,8 @@ export interface Hop {
   latency: number | null;
   avg: number | null;
   peak: number | null;
+  /** Other addresses that answered at this position earlier in the timeframe (the route changed). */
+  others: number;
   health: HealthStatus;
 }
 
@@ -56,6 +58,36 @@ const firstWith = (records: Rec[], dims: string[], test: (v: unknown) => boolean
 const hasText = (v: unknown) => str(v) !== "";
 const hasNumber = (v: unknown) => numOrNull(v) !== null;
 
+/** Hops this many bins before the newest one still belong to the latest trace (it can straddle two bins). */
+const SAME_TRACE_BINS = 1;
+
+/** The rows of the latest trace, one per hop number, and how many other addresses each hop had before. */
+function latestTrace(rows: Rec[], indexDim: string): { row: Rec; others: number }[] {
+  const seen = (r: Rec) => numOrNull(r.seen) ?? -1;
+  const newest = rows.reduce((m, r) => Math.max(m, seen(r)), -1);
+  const byHop = new Map<number, Rec[]>();
+  for (const r of rows) {
+    const i = numOrNull(r[indexDim]);
+    if (i !== null) byHop.set(i, [...(byHop.get(i) ?? []), r]);
+  }
+  return [...byHop.values()].flatMap((rs) => {
+    const row = rs.reduce((a, b) => (seen(b) > seen(a) ? b : a));
+    return seen(row) >= newest - SAME_TRACE_BINS ? [{ row, others: rs.length - 1 }] : [];
+  });
+}
+
+/** Adds a silent hop for each number missing before the last one: hops that do not answer send no data. */
+function withSilentHops(hops: Hop[]): Hop[] {
+  const out: Hop[] = [];
+  for (const h of hops) {
+    for (let p = (out[out.length - 1]?.position ?? 0) + 1; p < h.position; p++) {
+      out.push({ position: p, index: p, address: "", latency: null, avg: null, peak: null, others: 0, health: "nodata" });
+    }
+    out.push(h);
+  }
+  return out;
+}
+
 export function pathsFromRecords(records: Rec[]): TraceResult {
   const indexDim = firstWith(records, TRACE.hopIndexDims, hasNumber);
   const addrDim = firstWith(records, TRACE.hopAddrDims, hasText);
@@ -73,7 +105,8 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
 
   const paths: TracePath[] = [];
   for (const [id, g] of groups) {
-    const hops: Hop[] = g.rows.map((r) => {
+    const current = indexDim ? latestTrace(g.rows, indexDim) : g.rows.map((row) => ({ row, others: 0 }));
+    const found: Hop[] = current.map(({ row: r, others }) => {
       const last = numOrNull(r.last);
       const avg = numOrNull(r.avg);
       const latency = last ?? avg;
@@ -84,14 +117,16 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
         latency,
         avg,
         peak: numOrNull(r.peak),
+        others,
         health: hopHealth(latency),
       };
     });
     // Order by hop number; without one, by latency (a hop further away is usually slower).
-    hops.sort((a, b) =>
+    found.sort((a, b) =>
       indexDim ? (a.index ?? 1e9) - (b.index ?? 1e9) : (a.latency ?? 1e9) - (b.latency ?? 1e9),
     );
-    hops.forEach((h, i) => (h.position = h.index ?? i + 1));
+    found.forEach((h, i) => (h.position = h.index ?? i + 1));
+    const hops = indexDim ? withSilentHops(found) : found;
 
     const answered = hops.filter((h) => h.latency !== null);
     const endToEnd = answered.length ? (answered[answered.length - 1]?.latency ?? null) : null;
