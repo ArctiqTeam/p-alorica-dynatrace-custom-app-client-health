@@ -37,7 +37,7 @@ in `SERVICE_LINES`: each needs its own count and problem list before it is marke
 ### Health rules
 
 - **Red**: an active critical issue: an HTTP check with status ≥ 500, or a host with memory ≥ 95%
-- **Amber**: an active warning: an HTTP check with status ≥ 400, or a host with memory ≥ 85%
+- **Amber**: an active warning: an HTTP check with status ≥ 400, a URL that is checked but gives no PC a response, or a host with memory ≥ 85%
 - **Green**: nothing active
 - **Grey (No data)**: a configured client with no OpenTelemetry metrics in the timeframe
 

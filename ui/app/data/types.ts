@@ -69,6 +69,7 @@ export interface CheckSeries {
   host: string;
   lob: string;
   url: string;
+  /** 0 when the row has no status code: the check ran but its result was not in that row (see `CheckStat.reporting`). */
   code: number;
   points: RawPoint[];
 }
@@ -96,6 +97,13 @@ export interface CheckStat {
   total: number;
   /** Value in the latest bin: > 0 means this status code is happening now. */
   last: number;
+  /**
+   * The check ran recently (data in the two newest bins). A check that gets no response still writes rows,
+   * with the value 0 and no status code, so "reporting" without any "responding" row means no response.
+   */
+  reporting: boolean;
+  /** The check recently got an HTTP response with this status code. */
+  responding: boolean;
 }
 
 /** Scalar OpenTelemetry stats of one client (what the honeycomb needs). */
@@ -115,7 +123,7 @@ export interface Issue {
   target: string;
   host: string;
   lob: string;
-  /** Short description, e.g. "HTTP 503" or "Memory 97%". */
+  /** Short description, e.g. "HTTP 503", "No response" or "Memory 97%". */
   detail: string;
   /** Failing probe series merged into this issue (hosts x checks); 1 for memory. */
   probes: number;
@@ -140,6 +148,8 @@ export interface AppHealthRow {
   failed: number;
   failurePct: number;
   lastCode: number | null;
+  /** The check runs, but no PC is getting a response from the URL now. */
+  noResponse: boolean;
 }
 
 export interface SeriesPoint {
@@ -155,7 +165,10 @@ export interface NamedSeries {
 
 export interface SiteConnectivity {
   site: string;
-  availabilityPct: number;
+  /** Share of responses that were not errors; null when nothing responded in the timeframe. */
+  availabilityPct: number | null;
+  /** The check runs, but no PC is getting a response from the site now. */
+  noResponse: boolean;
 }
 
 /** PCs (hosts running the OpenTelemetry collector) of a client, and how many are connected now. */

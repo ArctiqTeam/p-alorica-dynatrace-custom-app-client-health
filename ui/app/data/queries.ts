@@ -44,14 +44,19 @@ timeseries mem = avg(${OTEL.memoryMetric}),
 | fieldsAdd memAvg = arrayAvg(mem), memMax = arrayMax(mem), memLast = arrayLast(mem)
 | fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, memAvg, memMax, memLast`;
 
-/** One row per (host, url, status code): checks over the window, split by client. */
+/**
+ * One row per (host, url, status code): checks over the window, split by client. `seen` is the newest bin
+ * with data out of `size`, and `newest` its value: they tell a check that gets no response from one that stopped.
+ */
 export const otelChecksQuery = (hours: number) => `
 timeseries checks = sum(${OTEL.httpMetric}),
   by:{${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}},
   filter: isNotNull(${OTEL.clientDim}),
   ${from(hours)}
-| fieldsAdd total = arraySum(checks), last = arrayLast(checks)
-| fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}, total, last`;
+| fieldsAdd total = arraySum(checks), last = arrayLast(checks), newest = arrayLast(arrayRemoveNulls(checks)),
+            size = arraySize(checks), bins = if(isNotNull(checks[]), iIndex())
+| fieldsAdd seen = arrayMax(bins)
+| fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}, total, last, newest, seen, size`;
 
 /* --------------------------------------- OpenTelemetry: one client (detail page) */
 

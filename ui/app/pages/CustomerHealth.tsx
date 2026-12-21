@@ -138,7 +138,7 @@ export const CustomerHealth = () => {
             ))}
             <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued, marginLeft: "auto" }}>
               Red: HTTP check ≥ {OTEL.httpCriticalFrom} or memory ≥ {OTEL.memCritPct}% · Amber: HTTP check ≥{" "}
-              {OTEL.httpFailFrom} or memory ≥ {OTEL.memWarnPct}% · Green: nothing active
+              {OTEL.httpFailFrom}, no response, or memory ≥ {OTEL.memWarnPct}% · Green: nothing active
             </Text>
           </Flex>
 
