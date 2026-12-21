@@ -253,15 +253,19 @@ export const ApplicationsPanel = ({ q }: { q: Loadable<AppHealthRow[]> }) => (
     error={q.error}
     minHeight={260}
   >
-    <DataTable
-      data={(q.data ?? []) as AppRow[]}
-      columns={appColumns}
-      sortable
-      variant={{ rowDensity: "condensed" }}
-      defaultSortBy={[{ id: "failurePct", desc: true }]}
-    >
-      <DataTable.EmptyState>No HTTP check results (httpcheck.status) for this client.</DataTable.EmptyState>
-    </DataTable>
+    {/* Fixed height, like the issues table beside it: a client with many URLs scrolls inside the panel. */}
+    <div style={{ height: 300 }}>
+      <DataTable
+        data={(q.data ?? []) as AppRow[]}
+        columns={appColumns}
+        sortable
+        fullHeight
+        variant={{ rowDensity: "condensed" }}
+        defaultSortBy={[{ id: "failurePct", desc: true }]}
+      >
+        <DataTable.EmptyState>No HTTP check results (httpcheck.status) for this client.</DataTable.EmptyState>
+      </DataTable>
+    </div>
   </Tile>
 );
 
