@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
-import { OTEL, REAL_CLIENTS, TRACE, findClient, makeClient, type ClientConfig } from "../config/clients";
-import { siteChecksQuery, traceClientsQuery, traceQuery } from "./queries";
+import { TRACE } from "../config/clients";
+import { traceQuery } from "./queries";
 import type { HealthStatus, Loadable } from "./types";
-import { num, numOrNull, str, type Rec } from "./util";
+import { numOrNull, str, type Rec } from "./util";
 import { live } from "./useClientHealth";
 
 export interface Hop {
@@ -15,12 +15,16 @@ export interface Hop {
   latency: number | null;
   avg: number | null;
   peak: number | null;
+  /** Other addresses that answered at this position earlier in the timeframe (the route changed). */
+  others: number;
   health: HealthStatus;
 }
 
 export interface TracePath {
   id: string;
   source: string;
+  /** Host the trace goes to. */
+  destination: string;
   trigger: string;
   hops: Hop[];
   /** Latency of the last hop that answered. */
@@ -54,23 +58,55 @@ const firstWith = (records: Rec[], dims: string[], test: (v: unknown) => boolean
 const hasText = (v: unknown) => str(v) !== "";
 const hasNumber = (v: unknown) => numOrNull(v) !== null;
 
+/** Hops this many bins before the newest one still belong to the latest trace (it can straddle two bins). */
+const SAME_TRACE_BINS = 1;
+
+/** The rows of the latest trace, one per hop number, and how many other addresses each hop had before. */
+function latestTrace(rows: Rec[], indexDim: string): { row: Rec; others: number }[] {
+  const seen = (r: Rec) => numOrNull(r.seen) ?? -1;
+  const newest = rows.reduce((m, r) => Math.max(m, seen(r)), -1);
+  const byHop = new Map<number, Rec[]>();
+  for (const r of rows) {
+    const i = numOrNull(r[indexDim]);
+    if (i !== null) byHop.set(i, [...(byHop.get(i) ?? []), r]);
+  }
+  return [...byHop.values()].flatMap((rs) => {
+    const row = rs.reduce((a, b) => (seen(b) > seen(a) ? b : a));
+    return seen(row) >= newest - SAME_TRACE_BINS ? [{ row, others: rs.length - 1 }] : [];
+  });
+}
+
+/** Adds a silent hop for each number missing before the last one: hops that do not answer send no data. */
+function withSilentHops(hops: Hop[]): Hop[] {
+  const out: Hop[] = [];
+  for (const h of hops) {
+    for (let p = (out[out.length - 1]?.position ?? 0) + 1; p < h.position; p++) {
+      out.push({ position: p, index: p, address: "", latency: null, avg: null, peak: null, others: 0, health: "nodata" });
+    }
+    out.push(h);
+  }
+  return out;
+}
+
 export function pathsFromRecords(records: Rec[]): TraceResult {
   const indexDim = firstWith(records, TRACE.hopIndexDims, hasNumber);
   const addrDim = firstWith(records, TRACE.hopAddrDims, hasText);
 
-  const groups = new Map<string, { source: string; trigger: string; rows: Rec[] }>();
+  const groups = new Map<string, { source: string; destination: string; trigger: string; rows: Rec[] }>();
   for (const r of records) {
     const source = str(r[TRACE.sourceDim]);
+    const destination = str(r[TRACE.destDim]);
     const trigger = str(r[TRACE.triggerDim]);
-    const key = `${source}\u0000${trigger}`;
-    const g = groups.get(key) ?? { source, trigger, rows: [] };
+    const key = `${source}|${destination}|${trigger}`;
+    const g = groups.get(key) ?? { source, destination, trigger, rows: [] };
     g.rows.push(r);
     groups.set(key, g);
   }
 
   const paths: TracePath[] = [];
   for (const [id, g] of groups) {
-    const hops: Hop[] = g.rows.map((r) => {
+    const current = indexDim ? latestTrace(g.rows, indexDim) : g.rows.map((row) => ({ row, others: 0 }));
+    const found: Hop[] = current.map(({ row: r, others }) => {
       const last = numOrNull(r.last);
       const avg = numOrNull(r.avg);
       const latency = last ?? avg;
@@ -81,14 +117,16 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
         latency,
         avg,
         peak: numOrNull(r.peak),
+        others,
         health: hopHealth(latency),
       };
     });
     // Order by hop number; without one, by latency (a hop further away is usually slower).
-    hops.sort((a, b) =>
+    found.sort((a, b) =>
       indexDim ? (a.index ?? 1e9) - (b.index ?? 1e9) : (a.latency ?? 1e9) - (b.latency ?? 1e9),
     );
-    hops.forEach((h, i) => (h.position = h.index ?? i + 1));
+    found.forEach((h, i) => (h.position = h.index ?? i + 1));
+    const hops = indexDim ? withSilentHops(found) : found;
 
     const answered = hops.filter((h) => h.latency !== null);
     const endToEnd = answered.length ? (answered[answered.length - 1]?.latency ?? null) : null;
@@ -96,6 +134,7 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
     paths.push({
       id,
       source: g.source,
+      destination: g.destination,
       trigger: g.trigger,
       hops,
       endToEnd,
@@ -104,69 +143,12 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
       health: hopHealth(endToEnd),
     });
   }
-  paths.sort((a, b) => `${a.source} ${a.trigger}`.localeCompare(`${b.source} ${b.trigger}`));
+  paths.sort((a, b) => a.id.localeCompare(b.id));
   return { paths, indexDim, addrDim };
 }
 
-/** Hop-by-hop latency of one client's traceroutes. */
-export function useTrace(clientName: string, hours: number): Loadable<TraceResult> {
-  const q = useDql({ query: traceQuery(clientName, hours), maxResultRecords: MAX_ROWS });
+/** Hop-by-hop latency of one client's traceroutes, by its `client` values. */
+export function useTrace(names: string[], hours: number): Loadable<TraceResult> {
+  const q = useDql({ query: traceQuery(names, hours), maxResultRecords: MAX_ROWS });
   return useMemo(() => live([q], ([rs]) => pathsFromRecords(rs)), [q]);
-}
-
-/** A client as it appears in the data: the configured client plus the exact `client` value to filter on. */
-export interface TraceClient {
-  client: ClientConfig;
-  value: string;
-}
-
-/**
- * Clients for the dropdown: a small query for the clients that have traceroute data, plus the configured
- * ones, so the dropdown is there at once and does not depend on the heavy portfolio queries.
- */
-export function useTraceClients(hours: number): { clients: TraceClient[]; isLoading: boolean } {
-  const q = useDql({ query: traceClientsQuery(hours), maxResultRecords: 1000 });
-  const clients = useMemo(() => {
-    const out = new Map<string, TraceClient>();
-    for (const r of q.data?.records ?? []) {
-      const value = str(r?.[OTEL.clientDim]);
-      if (!value) continue;
-      const cfg = findClient(value) ?? makeClient(value);
-      if (!out.has(cfg.id)) out.set(cfg.id, { client: cfg, value });
-    }
-    for (const cfg of REAL_CLIENTS) if (!out.has(cfg.id)) out.set(cfg.id, { client: cfg, value: cfg.name });
-    return [...out.values()];
-  }, [q.data]);
-  return { clients, isLoading: q.isLoading };
-}
-
-export interface SiteConnectivityRow {
-  url: string;
-  pct: number;
-  checks: number;
-}
-
-/** Connectivity of a client's most checked sites: the share of HTTP checks below the failure code. */
-export function useSites(clientName: string, hours: number, top = 10): Loadable<SiteConnectivityRow[]> {
-  const q = useDql({ query: siteChecksQuery(clientName, hours), maxResultRecords: 5000 });
-  return useMemo(
-    () =>
-      live([q], ([rs]) => {
-        const by = new Map<string, { all: number; failed: number }>();
-        for (const r of rs) {
-          const url = str(r[OTEL.urlDim]);
-          const total = num(r.total);
-          if (!url || total <= 0) continue;
-          const cur = by.get(url) ?? { all: 0, failed: 0 };
-          cur.all += total;
-          if (num(r[OTEL.codeDim]) >= OTEL.httpFailFrom) cur.failed += total;
-          by.set(url, cur);
-        }
-        return [...by.entries()]
-          .map(([url, v]) => ({ url: url.replace(/^https?:\/\//, ""), pct: 100 - (v.failed / v.all) * 100, checks: v.all }))
-          .sort((a, b) => b.checks - a.checks)
-          .slice(0, top);
-      }),
-    [q, top],
-  );
 }

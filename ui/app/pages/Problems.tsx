@@ -8,14 +8,15 @@ import { Chip } from "@dynatrace/strato-components/content";
 import { DataTable, type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import { openApp } from "@dynatrace-sdk/navigation";
-import { TIMEFRAMES, type Priority } from "../config/clients";
+import { GENERAL, TIMEFRAMES, clientLabel, type Priority } from "../config/clients";
 import { FilterSelect } from "../components/FilterSelect";
 import { IssuesTable } from "../components/DetailPanels";
 import { Logo, STATUS_FILL } from "../components/HexGrid";
 import { BigStat, Tile, fmt } from "../components/Tile";
 import { hasClientTag, linkIssues, problemUrl } from "../data/links";
-import { usePortfolio } from "../data/portfolio";
-import type { Ticket } from "../data/types";
+import { usePortfolio, type PortfolioEntry } from "../data/portfolio";
+import { networkProblems } from "../data/serviceLines";
+import type { HealthStatus, Ticket } from "../data/types";
 import { useProblems } from "../data/useClientHealth";
 
 type Row = Ticket & Record<string, unknown>;
@@ -83,16 +84,32 @@ export const Problems = () => {
   const hours = TIMEFRAMES.some((t) => String(t.hours) === hoursParam) ? Number(hoursParam) : 24;
   const [state, setState] = useState("active");
 
+  const isGeneral = clientId === GENERAL.id;
+  /** Opened from the Network service-line tile: only the active network problems. */
+  const networkOnly = params.get("service") === "network";
+
   const portfolio = usePortfolio(hours);
-  const health = portfolio.data?.find((h) => h.client.id === clientId);
-  const client = health?.client;
+  // One client, or all of them in the General view.
+  const entries = useMemo(
+    () => (portfolio.data ?? []).filter((h) => isGeneral || h.client.id === clientId),
+    [portfolio.data, isGeneral, clientId],
+  );
+  const client = isGeneral ? GENERAL : entries[0]?.client;
 
   // Davis problems in the timeframe. Each issue is matched to its problem, so the row links to the card.
-  const baseIssues = useMemo(() => health?.issues ?? [], [health]);
   const problems = useProblems(hours);
   const linkedIssues = useMemo(
-    () => linkIssues(baseIssues, problems.data ?? [], client),
-    [baseIssues, problems.data, client],
+    () =>
+      networkOnly
+        ? []
+        : entries.flatMap((e) =>
+            linkIssues(e.issues, problems.data ?? [], e.client).map((i) => ({ ...i, clientLabel: clientLabel(e.client) })),
+          ),
+    [networkOnly, entries, problems.data],
+  );
+  const network = useMemo(
+    () => networkProblems(problems.data ?? [], isGeneral ? undefined : client),
+    [problems.data, isGeneral, client],
   );
 
   const issues = useMemo(
@@ -100,16 +117,17 @@ export const Problems = () => {
     [linkedIssues, state],
   );
 
-  // Problems shown below: the ones matched to an issue, plus any tagged for this client.
+  // Problems shown below: the ones matched to an issue, plus any tagged for this client (General: all).
   const davisRows = useMemo(() => {
+    if (networkOnly) return network.problems as Row[];
     const matched = new Set(linkedIssues.flatMap((i) => (i.problem ? [i.problem.id] : [])));
     const mine = (problems.data ?? []).filter(
-      (p) => matched.has(p.id) || (!!client && hasClientTag(p, client)),
+      (p) => isGeneral || matched.has(p.id) || (!!client && hasClientTag(p, client)),
     );
     return mine.sort((a, b) => Number(b.status === "ACTIVE") - Number(a.status === "ACTIVE") || b.start.getTime() - a.start.getTime()) as Row[];
-  }, [linkedIssues, problems.data, client]);
+  }, [networkOnly, network, isGeneral, linkedIssues, problems.data, client]);
 
-  const homeSearch = params.toString();
+  const homeSearch = `hours=${hours}`;
 
   if (portfolio.isLoading) {
     return (
@@ -119,10 +137,10 @@ export const Problems = () => {
     );
   }
 
-  if (!client || !health) {
+  if (!client || portfolio.error) {
     return (
       <Flex flexDirection="column" gap={12} padding={32} alignItems="flex-start">
-        <Heading level={2}>Client not found</Heading>
+        <Heading level={2}>{portfolio.error ? "The query failed" : "Client not found"}</Heading>
         <Paragraph>
           {portfolio.error ?? `No client “${clientId}” was found in the OpenTelemetry data.`}
         </Paragraph>
@@ -131,7 +149,18 @@ export const Problems = () => {
     );
   }
 
-  const statusLabel = { green: "Healthy", amber: "At risk", red: "Critical", nodata: "No data" }[health.status];
+  const label = clientLabel(client);
+  const total = (pick: (e: PortfolioEntry) => number) => entries.reduce((n, e) => n + pick(e), 0);
+  const active = total((e) => e.active);
+  const critical = total((e) => e.critical);
+  const warning = total((e) => e.warning);
+  const hosts = total((e) => e.hosts);
+  // The General view takes the worst status of any client.
+  const status: HealthStatus =
+    (["red", "amber", "green"] as const).find((x) => entries.some((e) => e.status === x)) ?? "nodata";
+  // Shares and averages of a single client; they do not add up across clients.
+  const single = isGeneral ? undefined : entries[0];
+  const statusLabel = { green: "Healthy", amber: "At risk", red: "Critical", nodata: "No data" }[status];
 
   return (
     <Flex flexDirection="column" gap={16} padding={16}>
@@ -139,29 +168,31 @@ export const Problems = () => {
         <Breadcrumbs.Item as={Link} to={`/?${homeSearch}`}>
           Customer health
         </Breadcrumbs.Item>
-        <Breadcrumbs.Item>{client.name}</Breadcrumbs.Item>
-        <Breadcrumbs.Item>Issues</Breadcrumbs.Item>
+        <Breadcrumbs.Item as={Link} to={`/client?client=${client.id}&hours=${hours}`}>
+          {label}
+        </Breadcrumbs.Item>
+        <Breadcrumbs.Item>{networkOnly ? "Network problems" : "Issues"}</Breadcrumbs.Item>
       </Breadcrumbs>
 
       <Surface padding={16}>
         <Flex justifyContent="space-between" alignItems="center" gap={16} flexWrap="wrap">
           <Flex alignItems="center" gap={16}>
-            <Logo src={client.logo} label={client.name} width={96} height={56} />
+            <Logo src={client.logo} label={label} width={96} height={56} />
             <Flex flexDirection="column" gap={4}>
               <Flex alignItems="center" gap={8}>
-                <Heading level={2}>{client.name} issues</Heading>
+                <Heading level={2}>{label} {networkOnly ? "network problems" : "issues"}</Heading>
                 <Chip
                   size="condensed"
-                  color={health.status === "green" ? "success" : health.status === "amber" ? "warning" : health.status === "red" ? "critical" : "neutral"}
+                  color={status === "green" ? "success" : status === "amber" ? "warning" : status === "red" ? "critical" : "neutral"}
                   variant="emphasized"
                 >
                   <Chip.Prefix>
-                    <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: STATUS_FILL[health.status], display: "inline-block" }} />
+                    <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: STATUS_FILL[status], display: "inline-block" }} />
                   </Chip.Prefix>
                   {statusLabel}
                 </Chip>
               </Flex>
-              <Text style={{ color: Colors.Text.Neutral.Subdued }}>{client.description}</Text>
+              <Text style={{ color: Colors.Text.Neutral.Subdued }}>{client.description !== label ? client.description : ""}</Text>
             </Flex>
           </Flex>
           <Flex gap={8} flexWrap="wrap">
@@ -173,69 +204,92 @@ export const Problems = () => {
         </Flex>
       </Surface>
 
-      <Grid gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))" gap={16}>
-        <Tile
-          title="Active issues"
-          tone={health.critical ? "critical" : health.warning ? "warning" : health.status === "nodata" ? "neutral" : "success"}
-          minHeight={120}
-        >
-          <BigStat value={health.active} caption={`${health.critical} critical · ${health.warning} warning · ${health.recovered} recovered`} />
-        </Tile>
-        <Tile title="HTTP checks failing" tone="neutral" minHeight={120}>
-          <BigStat
-            value={health.checks ? fmt.pct(health.failedChecksPct) : "–"}
-            caption={`of check results in the last ${hours}h · ${health.checks} URLs`}
-          />
-        </Tile>
-        <Tile title="Hosts" tone="neutral" minHeight={120}>
-          <BigStat
-            value={health.hosts}
-            caption={health.avgMemPct === null ? "no memory data" : `average memory ${health.avgMemPct.toFixed(0)}%`}
-          />
-        </Tile>
-      </Grid>
+      {!networkOnly && (
+        <>
+          <Grid gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))" gap={16}>
+            <Tile
+              title="Active issues"
+              tone={critical ? "critical" : warning ? "warning" : status === "nodata" ? "neutral" : "success"}
+              minHeight={120}
+            >
+              <BigStat value={active} caption={`${critical} critical · ${warning} warning · ${total((e) => e.recovered)} recovered`} />
+            </Tile>
+            {single && (
+              <Tile title="HTTP checks failing" tone="neutral" minHeight={120}>
+                <BigStat
+                  value={single.checks ? fmt.pct(single.failedChecksPct) : "–"}
+                  caption={`of check results in the last ${hours}h · ${single.checks} URLs`}
+                />
+              </Tile>
+            )}
+            <Tile title="Hosts" tone="neutral" minHeight={120}>
+              <BigStat
+                value={hosts}
+                caption={
+                  !single
+                    ? `across ${entries.length} clients`
+                    : single.avgMemPct === null
+                      ? "no memory data"
+                      : `average memory ${single.avgMemPct.toFixed(0)}%`
+                }
+              />
+            </Tile>
+          </Grid>
 
-      <Tile title="Issues · from OpenTelemetry metrics" minHeight={300} isLoading={problems.isLoading}>
-        <Flex gap={16} flexWrap="wrap" alignItems="flex-end">
-          <FilterSelect
-            label="State"
-            value={state}
-            width={150}
-            options={[
-              { value: "active", label: "Active" },
-              { value: "recovered", label: "Recovered" },
-              { value: "all", label: "All" },
-            ]}
-            onChange={setState}
-          />
-          <FilterSelect
-            label="Timeframe"
-            value={String(hours)}
-            width={150}
-            options={TIMEFRAMES.map((t) => ({ value: String(t.hours), label: t.label }))}
-            onChange={(v) => {
-              const next = new URLSearchParams(params);
-              next.set("hours", v);
-              setParams(next, { replace: true });
-            }}
-          />
-        </Flex>
-        <Text textStyle="small" style={{ color: problems.error ? Colors.Text.Critical.Default : Colors.Text.Neutral.Subdued }}>
-          {problems.error
-            ? `Davis problems could not be loaded: ${problems.error}`
-            : `Each issue links to the Davis problem for its host or URL, or else to a problem tagged Client:${client.name} that fits the issue. “none” means no problem matches. Loaded ${problems.data?.length ?? 0} Davis problems (${(problems.data ?? []).filter((p) => hasClientTag(p, client)).length} tagged for this client).`}
-        </Text>
-        <IssuesTable issues={issues} height={360} linked />
-      </Tile>
+          <Tile title="Issues · from OpenTelemetry metrics" minHeight={300} isLoading={problems.isLoading}>
+            <Flex gap={16} flexWrap="wrap" alignItems="flex-end">
+              <FilterSelect
+                label="State"
+                value={state}
+                width={150}
+                options={[
+                  { value: "active", label: "Active" },
+                  { value: "recovered", label: "Recovered" },
+                  { value: "all", label: "All" },
+                ]}
+                onChange={setState}
+              />
+              <FilterSelect
+                label="Timeframe"
+                value={String(hours)}
+                width={150}
+                options={TIMEFRAMES.map((t) => ({ value: String(t.hours), label: t.label }))}
+                onChange={(v) => {
+                  const next = new URLSearchParams(params);
+                  next.set("hours", v);
+                  setParams(next, { replace: true });
+                }}
+              />
+            </Flex>
+            <Text textStyle="small" style={{ color: problems.error ? Colors.Text.Critical.Default : Colors.Text.Neutral.Subdued }}>
+              {problems.error
+                ? `Davis problems could not be loaded: ${problems.error}`
+                : `Each issue links to the Davis problem for its host or URL, or else to a problem tagged for its client that fits the issue. “none” means no problem matches. Loaded ${problems.data?.length ?? 0} Davis problems${isGeneral ? "" : ` (${(problems.data ?? []).filter((p) => hasClientTag(p, client)).length} tagged Client:${client.name})`}.`}
+            </Text>
+            <IssuesTable issues={issues} height={360} linked showClient={isGeneral} />
+          </Tile>
+        </>
+      )}
 
-      <Tile title="Davis problems" isLoading={problems.isLoading} error={problems.error} minHeight={240}>
+      <Tile title={networkOnly ? "Active network problems" : "Davis problems"} isLoading={problems.isLoading} error={problems.error} minHeight={240}>
         <div style={{ height: 300 }}>
           <DataTable data={davisRows} columns={davisColumns} sortable fullHeight variant={{ rowDensity: "condensed" }}>
             <DataTable.EmptyState>
-              No Davis problems matched this client (tagged Client:{client.name}).
+              {networkOnly ? "No active network problems" : "No Davis problems matched"}
+              {isGeneral ? "." : ` for this client (tagged Client:${client.name}).`}
             </DataTable.EmptyState>
           </DataTable>
         </div>
+        {networkOnly && network.untagged > 0 && (
+          <Flex gap={8} alignItems="center" flexWrap="wrap">
+            <Text>
+              {network.untagged} more active network {network.untagged === 1 ? "problem has" : "problems have"} no Client tag.
+            </Text>
+            <Button onClick={() => navigate(`/problems/${GENERAL.id}?hours=${hours}&service=network`)}>
+              View all network problems
+            </Button>
+          </Flex>
+        )}
       </Tile>
     </Flex>
   );

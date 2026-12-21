@@ -2,8 +2,9 @@ import React, { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Flex, Grid, Surface } from "@dynatrace/strato-components/layouts";
 import { Heading, Text } from "@dynatrace/strato-components/typography";
+import { ProgressCircle } from "@dynatrace/strato-components/content";
 import Colors from "@dynatrace/strato-design-tokens/colors";
-import { GENERAL, TIMEFRAMES } from "../config/clients";
+import { CLIENTS, GENERAL, TIMEFRAMES, clientLabel, type ClientConfig } from "../config/clients";
 import { FilterSelect } from "../components/FilterSelect";
 import {
   ApplicationsPanel,
@@ -11,6 +12,8 @@ import {
   ConnectedPcsPanel,
   IssuesPanel,
 } from "../components/DetailPanels";
+import { ServiceLineTiles } from "../components/ServiceLineTiles";
+import { TracePanel } from "../components/TracePanel";
 import {
   ClientHealthTile,
   ClosedTicketsTile,
@@ -28,25 +31,63 @@ import {
   statsFromRaw,
   summarise,
 } from "../data/otel";
-import { usePortfolio } from "../data/portfolio";
+import { queryNames, usePortfolio } from "../data/portfolio";
+import { networkProblems } from "../data/serviceLines";
 import { computeTicketStats } from "../data/stats";
 import { mapLoadable } from "../data/util";
-import { useClientRaw } from "../data/useClientHealth";
+import { useClientRaw, useProblems } from "../data/useClientHealth";
 
 const unique = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
 
+/** Resolves the client in the URL first, so its details are queried once, for the right client. */
 export const ClientHealth = () => {
-  const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
+  const [params] = useSearchParams();
   const hoursParam = params.get("hours");
   const hours = TIMEFRAMES.some((t) => String(t.hours) === hoursParam) ? Number(hoursParam) : 24;
 
   // Clients come from the OpenTelemetry data, so ones found only there are selectable too.
   const portfolio = usePortfolio(hours);
-  const clients = useMemo(() => [GENERAL, ...(portfolio.data ?? []).map((h) => h.client)], [portfolio.data]);
-  const client = clients.find((c) => c.id === params.get("client")) ?? GENERAL;
+  const id = params.get("client") ?? GENERAL.id;
+  const entry = portfolio.data?.find((h) => h.client.id === id);
+  const client = entry?.client ?? CLIENTS.find((c) => c.id === id) ?? GENERAL;
+  const clients = useMemo(() => {
+    const found = (portfolio.data ?? []).map((h) => h.client);
+    return [GENERAL, ...(found.length ? found : CLIENTS.filter((c) => c.id !== GENERAL.id))];
+  }, [portfolio.data]);
 
-  const raw = useClientRaw(client, hours);
+  if (id !== GENERAL.id && portfolio.isLoading) {
+    return (
+      <Flex justifyContent="center" padding={48}>
+        <ProgressCircle aria-label="Loading client details" />
+      </Flex>
+    );
+  }
+  const names = client.id === GENERAL.id ? null : entry ? queryNames(entry) : [client.name];
+  return <ClientDetails key={client.id} client={client} names={names} clients={clients} hours={hours} />;
+};
+
+const ClientDetails = ({
+  client,
+  names,
+  clients,
+  hours,
+}: {
+  client: ClientConfig;
+  /** The client's `client` values in the data; null = all clients. */
+  names: string[] | null;
+  clients: ClientConfig[];
+  hours: number;
+}) => {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const label = clientLabel(client);
+
+  const raw = useClientRaw(names, hours);
+  const problems = useProblems(hours);
+  const network = useMemo(
+    () => mapLoadable(problems, (ps) => networkProblems(ps, names ? client : undefined)),
+    [problems, names, client],
+  );
   const lobOptions = useMemo(
     () => ["All", ...unique([...client.lobs, ...(raw.data?.hosts ?? []).map((h) => h.lob)])],
     [client, raw.data],
@@ -70,6 +111,13 @@ export const ClientHealth = () => {
     [filtered, hours],
   );
 
+  // Source PCs left by the filters, for the traceroutes (which carry a PC but no LOB).
+  const hosts = useMemo(() => {
+    if (lob === "All" && host === "All") return undefined;
+    const r = filtered.data;
+    return new Set([...(r?.hosts ?? []), ...(r?.checks ?? [])].map((x) => x.host));
+  }, [filtered.data, lob, host]);
+
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) next.set(k, v);
@@ -83,18 +131,20 @@ export const ClientHealth = () => {
         <Flex justifyContent="space-between" alignItems="flex-end" gap={16} flexWrap="wrap">
           <Flex flexDirection="column" gap={4}>
             <Flex alignItems="center" gap={8}>
-              <Heading level={2}>{client.name}</Heading>
+              <Heading level={2}>{label}</Heading>
             </Flex>
-            <Text style={{ color: Colors.Text.Neutral.Subdued }}>{client.description}</Text>
+            {client.description !== label && (
+              <Text style={{ color: Colors.Text.Neutral.Subdued }}>{client.description}</Text>
+            )}
           </Flex>
           <Flex gap={16} alignItems="flex-end" flexWrap="wrap">
             <FilterSelect
               label="Customer"
               value={client.id}
               width={200}
-              options={clients.map((c) => ({ value: c.id, label: c.name }))}
+              options={clients.map((c) => ({ value: c.id, label: clientLabel(c) }))}
               // Reset dependent filters when the customer changes.
-              onChange={(v) => update({ client: v, lob: "All", host: "All" })}
+              onChange={(v) => update({ client: v, lob: "All", host: "All", path: "" })}
             />
             <FilterSelect
               label="Timeframe"
@@ -118,6 +168,11 @@ export const ClientHealth = () => {
         <ClosedTicketsTile q={tickets} />
       </Grid>
 
+      <ServiceLineTiles
+        network={network}
+        onOpenNetwork={() => navigate(`/problems/${client.id}?hours=${hours}&service=network`)}
+      />
+
       {/* ---- Scope filters ------------------------------------------------- */}
       <Flex gap={16} flexWrap="wrap" alignItems="flex-end">
         <FilterSelect
@@ -134,7 +189,7 @@ export const ClientHealth = () => {
           onChange={(v) => update({ host: v })}
         />
         <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-          Every section uses the OpenTelemetry data of the selected client (the `client` column), and the filters apply to all of them.
+          Every section uses the OpenTelemetry data of the selected client (the `client` column), and the filters apply to all of them except the service lines.
         </Text>
       </Flex>
 
@@ -150,6 +205,24 @@ export const ClientHealth = () => {
         <ConnectivityPanel q={links} />
         <ConnectedPcsPanel q={pcs} />
       </Grid>
+
+      {names ? (
+        <TracePanel
+          names={names}
+          label={label}
+          hours={hours}
+          hosts={hosts}
+          pathId={params.get("path")}
+          onPathChange={(v) => update({ path: v })}
+        />
+      ) : (
+        <Surface padding={16}>
+          <Flex flexDirection="column" gap={2}>
+            <Heading level={4}>Network path</Heading>
+            <Text style={{ color: Colors.Text.Neutral.Subdued }}>Select a customer to see its trace routes.</Text>
+          </Flex>
+        </Surface>
+      )}
     </Flex>
   );
 };

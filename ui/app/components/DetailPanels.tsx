@@ -75,6 +75,13 @@ const issueColumns: DataTableColumnDef<IssueRow>[] = [
   { id: "lob", header: "LOB", accessor: (r: IssueRow) => r.lob || "–", width: 120 },
 ];
 
+const clientColumn: DataTableColumnDef<IssueRow> = {
+  id: "client",
+  header: "Client",
+  accessor: (r: IssueRow) => r.clientLabel ?? "–",
+  width: 160,
+};
+
 /** Link to the Davis problem an issue was matched to (the Problems app card). */
 const problemColumn: DataTableColumnDef<IssueRow> = {
   id: "problem",
@@ -116,15 +123,22 @@ export const IssuesTable = ({
   issues,
   height = 300,
   linked = false,
+  showClient = false,
 }: {
   issues: (Issue | LinkedIssue)[];
   height?: number;
   linked?: boolean;
+  showClient?: boolean;
 }) => (
   <div style={{ height }}>
     <DataTable
       data={issues as IssueRow[]}
-      columns={linked ? [issueColumns[0], problemColumn, ...issueColumns.slice(1)] : issueColumns}
+      columns={[
+        issueColumns[0],
+        ...(showClient ? [clientColumn] : []),
+        ...(linked ? [problemColumn] : []),
+        ...issueColumns.slice(1),
+      ]}
       sortable
       fullHeight
       variant={{ rowDensity: "condensed" }}

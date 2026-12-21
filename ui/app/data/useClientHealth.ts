@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
-import type { ClientConfig, Priority } from "../config/clients";
+import type { Priority } from "../config/clients";
 import { rawFromRecords } from "./otel";
 import { clientChecksQuery, clientHostsQuery, problemNamesQuery, problemsQuery } from "./queries";
 import type { ClientRaw, Loadable, Ticket } from "./types";
@@ -39,6 +39,9 @@ export function live<T>(
   };
 }
 
+const strings = (v: unknown) =>
+  Array.isArray(v) ? (v as unknown[]).filter((x): x is string => typeof x === "string") : [];
+
 export function recordToTicket(r: Rec): Ticket {
   const [priority, degradation] = PRIORITY_BY_CATEGORY[str(r["event.category"])] ?? ["P3", false];
   return {
@@ -53,15 +56,16 @@ export function recordToTicket(r: Rec): Ticket {
     rootCauseEntityId: str(r.root_cause_entity_id) || undefined,
     problemId: str(r["event.id"]) || undefined,
     description: str(r["event.description"]) || undefined,
-    tags: Array.isArray(r.entity_tags) ? (r.entity_tags as unknown[]).filter((x): x is string => typeof x === "string") : [],
+    tags: strings(r.entity_tags),
+    entityTypes: strings(r.affected_entity_types),
   };
 }
 
 /** Davis problems in the timeframe, from dt.davis.problems. */
 export function useProblems(hours: number): Loadable<Ticket[]> {
-  const q = useDql(problemsQuery(hours));
+  const q = useDql({ query: problemsQuery(hours), maxResultRecords: 5000 });
   // Optional: names of the affected entities. If this query fails, problems are still matched by tag.
-  const namesQ = useDql(problemNamesQuery(hours));
+  const namesQ = useDql({ query: problemNamesQuery(hours), maxResultRecords: 5000 });
   return useMemo(
     () =>
       live([q], ([rows]) => {
@@ -75,10 +79,9 @@ export function useProblems(hours: number): Loadable<Ticket[]> {
   );
 }
 
-/** OpenTelemetry host memory and HTTP-check timeseries of one client (General = all clients). */
-export function useClientRaw(client: ClientConfig, hours: number): Loadable<ClientRaw> {
-  const name = client.id === "general" ? null : client.name;
-  const hostsQ = useDql({ query: clientHostsQuery(name, hours), maxResultRecords: 50000 });
-  const checksQ = useDql({ query: clientChecksQuery(name, hours), maxResultRecords: 50000 });
+/** OpenTelemetry host memory and HTTP-check timeseries of one client, by its `client` values (null = all clients). */
+export function useClientRaw(names: string[] | null, hours: number): Loadable<ClientRaw> {
+  const hostsQ = useDql({ query: clientHostsQuery(names, hours), maxResultRecords: 50000 });
+  const checksQ = useDql({ query: clientChecksQuery(names, hours), maxResultRecords: 50000 });
   return useMemo(() => live([hostsQ, checksQ], ([h, c]) => rawFromRecords(h, c)), [hostsQ, checksQ]);
 }
