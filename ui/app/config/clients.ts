@@ -286,6 +286,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: ["US Bank"],
     applications: [],
+    logo: "./assets/logos/usb.svg",
   },
 ];
 
