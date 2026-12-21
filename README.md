@@ -7,13 +7,15 @@ A Dynatrace AppEngine app that shows each client's operational health, built fro
 
 | Route | What it shows |
 | --- | --- |
-| `/` Customer health | Honeycomb: one hexagon per client (logo, traffic light, active-issue badge). Click one to open its issues. Strato's own `HoneycombChart` is shown below for comparison. |
-| `/problems/<client>` | The client's issues from OpenTelemetry metrics, plus its Davis problems (each ID links to the problem card in the Problems app). |
-| `/client?client=<client>` | Detail dashboard: health, ticket tiles, issues, HTTP-check application health, availability chart, hosts reporting, host memory table. |
+| `/` Customer health | Honeycomb: one hexagon per client (logo, traffic light, active-issue badge). Click one to open its details. |
+| `/client?client=<client>` | Client details: health and incident tiles, active incidents by service line, issues, HTTP-check application health, availability chart, connected PCs, and the trace route from one PC to one destination with the latency of every hop. |
+| `/problems/<client>` | The client's issues from OpenTelemetry metrics, plus its Davis problems (each ID links to the problem card in the Problems app). `general` shows all clients; `?service=network` shows only active network problems. |
 
-The client, timeframe and Live/Demo mode are in the URL, so links can be shared.
+`/traceroute` redirects to `/client`.
 
-## Where the data comes from (Live data)
+The client, timeframe and filters are in the URL, so links can be shared.
+
+## Where the data comes from
 
 Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/config/clients.ts`.
 
@@ -21,9 +23,16 @@ Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/c
 | --- | --- | --- |
 | `system.memory.utilization` | `client`, `lob`, `host.name` | Host memory issues, hosts reporting |
 | `httpcheck.status` | `client`, `lob`, `host.name`, `http.url`, `http.status_code` | Failing HTTP checks, availability |
+| `traceroute.hop.latency` | `client`, `host.name`, `server.address`, `traceroute.trigger`, `traceroute.hop.index`, `traceroute.hop.address` | Trace routes |
 
-The DQL is in `ui/app/data/queries.ts`. Davis problems (`dt.davis.problems`, filtered by the client's entity tag)
-feed the ticket tiles and the Davis table; they are separate from the OpenTelemetry health.
+The DQL is in `ui/app/data/queries.ts`. The ticket tiles are calculated from the OpenTelemetry metrics. Davis
+problems (`dt.davis.problems`, matched by the `Client` entity tag) feed the problems screen and the service lines.
+
+### Service lines
+
+Only Network has data. It counts active Davis problems that affect an entity type listed in `NETWORK_ENTITY_TYPES`
+in `ui/app/config/clients.ts`. The other six are placeholders
+in `SERVICE_LINES`: each needs its own count and problem list before it is marked `active`.
 
 ### Health rules
 
@@ -36,18 +45,13 @@ An issue is *active* if it is still happening in the latest data bin; otherwise 
 affect the colour. Thresholds are in `OTEL`; the rules are in `summarise()` in `ui/app/data/otel.ts`.
 
 Clients are discovered from the `client` values in the data, so new clients appear without any change. A client
-named in `ui/app/config/clients.ts` also gets its logo, LOB names and description (matched by name).
+named in `ui/app/config/clients.ts` also gets its full name (`displayName`), logo, LOB names and description. It is
+matched by the leading words of the value, so `TMO` and `TMO-Care` share a tile. `name` is the data key: leave it as is.
 Memory values up to 1.5 are treated as fractions (OpenTelemetry's 0–1) and shown as percentages.
 
 ## Logos and clients
 
 - Put a logo in `ui/assets/logos/` and set `logo: "./assets/logos/tmo.svg"` on the client. Without one a monogram is shown.
-- `Customer A`..`Customer L` are demo-only placeholders (`placeholder: true`), hidden in Live mode.
-
-## Demo vs Live
-
-The app opens in **Demo data** (generated, stable per client). Turn on **Live data** to run the DQL.
-If a query fails, the error text is shown on the page.
 
 ## Commands
 

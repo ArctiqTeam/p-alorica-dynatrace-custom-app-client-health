@@ -187,9 +187,13 @@ export const HexGrid = ({
                         color: Colors.Text.Neutral.Default,
                         fontSize: 11,
                         fontWeight: 600,
-                        whiteSpace: "nowrap",
+                        lineHeight: "14px",
+                        textAlign: "center",
+                        // Two lines at most.
+                        display: "block",
+                        maxHeight: 28,
+                        boxSizing: "content-box",
                         overflow: "hidden",
-                        textOverflow: "ellipsis",
                       }}
                     >
                       {item.label}

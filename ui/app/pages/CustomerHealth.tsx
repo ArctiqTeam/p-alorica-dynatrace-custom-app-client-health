@@ -4,7 +4,7 @@ import { Flex, Surface } from "@dynatrace/strato-components/layouts";
 import { Heading, Paragraph, Text } from "@dynatrace/strato-components/typography";
 import { ProgressCircle } from "@dynatrace/strato-components/content";
 import Colors from "@dynatrace/strato-design-tokens/colors";
-import { OTEL, TIMEFRAMES } from "../config/clients";
+import { OTEL, TIMEFRAMES, clientLabel } from "../config/clients";
 import { FilterSelect } from "../components/FilterSelect";
 import { HexGrid, STATUS_FILL, type HexItem } from "../components/HexGrid";
 import type { ClientHealthSummary } from "../data/otel";
@@ -22,14 +22,14 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const toItem = (h: ClientHealthSummary, hours: number): HexItem => ({
   id: h.client.id,
-  label: h.client.name,
+  label: clientLabel(h.client),
   logo: h.client.logo,
   status: h.status,
   badge: h.active,
   ariaLabel:
     h.status === "nodata"
-      ? `${h.client.name}: no data. Open issues.`
-      : `${h.client.name}: ${STATUS_LABEL[h.status]}, ${plural(h.active, "active issue")}. Open issues.`,
+      ? `${clientLabel(h.client)}: no data. Open client details.`
+      : `${clientLabel(h.client)}: ${STATUS_LABEL[h.status]}, ${plural(h.active, "active issue")}. Open client details.`,
   tooltip: (
     <Flex flexDirection="column" gap={2} style={{ minWidth: 260 }}>
       <Flex alignItems="center" gap={8}>
@@ -37,7 +37,7 @@ const toItem = (h: ClientHealthSummary, hours: number): HexItem => ({
           aria-hidden
           style={{ width: 10, height: 10, borderRadius: 5, background: STATUS_FILL[h.status], flexShrink: 0 }}
         />
-        <Text style={{ fontWeight: 600 }}>{h.client.name}</Text>
+        <Text style={{ fontWeight: 600 }}>{clientLabel(h.client)}</Text>
         <Text style={{ opacity: 0.8 }}>{STATUS_LABEL[h.status]}</Text>
       </Flex>
       {h.status === "nodata" ? (
@@ -68,7 +68,7 @@ const toItem = (h: ClientHealthSummary, hours: number): HexItem => ({
           )}
         </>
       )}
-      <Text style={{ opacity: 0.7 }}>Click to view issues</Text>
+      <Text style={{ opacity: 0.7 }}>Click to open client details</Text>
     </Flex>
   ),
 });
@@ -94,8 +94,8 @@ export const CustomerHealth = () => {
   };
 
   const open = (id: string) => {
-    const next = new URLSearchParams({ hours: String(hours) });
-    navigate(`/problems/${id}?${next.toString()}`);
+    const next = new URLSearchParams({ client: id, hours: String(hours) });
+    navigate(`/client?${next.toString()}`);
   };
 
   return (
@@ -108,7 +108,7 @@ export const CustomerHealth = () => {
             </Flex>
             <Paragraph style={{ color: Colors.Text.Neutral.Subdued }}>
               Each hexagon is one client, from the OpenTelemetry <code>{OTEL.clientDim}</code> dimension. Hover to see
-              what is affecting them, and click to open that client&apos;s issues.
+              what is affecting them, and click to open that client&apos;s details.
             </Paragraph>
           </Flex>
           <Flex gap={16} alignItems="flex-end" flexWrap="wrap">
@@ -162,7 +162,7 @@ export const CustomerHealth = () => {
             <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
               No {OTEL.clientDim} value in the last {hours}h matches{" "}
               {items.filter((i) => i.status === "nodata").map((i) => i.label).join(", ")}. Values found in the data:{" "}
-              {items.filter((i) => i.status !== "nodata").map((i) => i.label).join(", ") || "none"}.
+              {(q.data ?? []).flatMap((h) => h.dataNames).join(", ") || "none"}.
             </Text>
           )}
         </Flex>

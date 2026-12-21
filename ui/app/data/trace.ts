@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
-import { OTEL, REAL_CLIENTS, TRACE, findClient, makeClient, type ClientConfig } from "../config/clients";
-import { siteChecksQuery, traceClientsQuery, traceQuery } from "./queries";
+import { TRACE } from "../config/clients";
+import { traceQuery } from "./queries";
 import type { HealthStatus, Loadable } from "./types";
-import { num, numOrNull, str, type Rec } from "./util";
+import { numOrNull, str, type Rec } from "./util";
 import { live } from "./useClientHealth";
 
 export interface Hop {
@@ -21,6 +21,8 @@ export interface Hop {
 export interface TracePath {
   id: string;
   source: string;
+  /** Host the trace goes to. */
+  destination: string;
   trigger: string;
   hops: Hop[];
   /** Latency of the last hop that answered. */
@@ -58,12 +60,13 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
   const indexDim = firstWith(records, TRACE.hopIndexDims, hasNumber);
   const addrDim = firstWith(records, TRACE.hopAddrDims, hasText);
 
-  const groups = new Map<string, { source: string; trigger: string; rows: Rec[] }>();
+  const groups = new Map<string, { source: string; destination: string; trigger: string; rows: Rec[] }>();
   for (const r of records) {
     const source = str(r[TRACE.sourceDim]);
+    const destination = str(r[TRACE.destDim]);
     const trigger = str(r[TRACE.triggerDim]);
-    const key = `${source}\u0000${trigger}`;
-    const g = groups.get(key) ?? { source, trigger, rows: [] };
+    const key = `${source}|${destination}|${trigger}`;
+    const g = groups.get(key) ?? { source, destination, trigger, rows: [] };
     g.rows.push(r);
     groups.set(key, g);
   }
@@ -96,6 +99,7 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
     paths.push({
       id,
       source: g.source,
+      destination: g.destination,
       trigger: g.trigger,
       hops,
       endToEnd,
@@ -104,69 +108,12 @@ export function pathsFromRecords(records: Rec[]): TraceResult {
       health: hopHealth(endToEnd),
     });
   }
-  paths.sort((a, b) => `${a.source} ${a.trigger}`.localeCompare(`${b.source} ${b.trigger}`));
+  paths.sort((a, b) => a.id.localeCompare(b.id));
   return { paths, indexDim, addrDim };
 }
 
-/** Hop-by-hop latency of one client's traceroutes. */
-export function useTrace(clientName: string, hours: number): Loadable<TraceResult> {
-  const q = useDql({ query: traceQuery(clientName, hours), maxResultRecords: MAX_ROWS });
+/** Hop-by-hop latency of one client's traceroutes, by its `client` values. */
+export function useTrace(names: string[], hours: number): Loadable<TraceResult> {
+  const q = useDql({ query: traceQuery(names, hours), maxResultRecords: MAX_ROWS });
   return useMemo(() => live([q], ([rs]) => pathsFromRecords(rs)), [q]);
-}
-
-/** A client as it appears in the data: the configured client plus the exact `client` value to filter on. */
-export interface TraceClient {
-  client: ClientConfig;
-  value: string;
-}
-
-/**
- * Clients for the dropdown: a small query for the clients that have traceroute data, plus the configured
- * ones, so the dropdown is there at once and does not depend on the heavy portfolio queries.
- */
-export function useTraceClients(hours: number): { clients: TraceClient[]; isLoading: boolean } {
-  const q = useDql({ query: traceClientsQuery(hours), maxResultRecords: 1000 });
-  const clients = useMemo(() => {
-    const out = new Map<string, TraceClient>();
-    for (const r of q.data?.records ?? []) {
-      const value = str(r?.[OTEL.clientDim]);
-      if (!value) continue;
-      const cfg = findClient(value) ?? makeClient(value);
-      if (!out.has(cfg.id)) out.set(cfg.id, { client: cfg, value });
-    }
-    for (const cfg of REAL_CLIENTS) if (!out.has(cfg.id)) out.set(cfg.id, { client: cfg, value: cfg.name });
-    return [...out.values()];
-  }, [q.data]);
-  return { clients, isLoading: q.isLoading };
-}
-
-export interface SiteConnectivityRow {
-  url: string;
-  pct: number;
-  checks: number;
-}
-
-/** Connectivity of a client's most checked sites: the share of HTTP checks below the failure code. */
-export function useSites(clientName: string, hours: number, top = 10): Loadable<SiteConnectivityRow[]> {
-  const q = useDql({ query: siteChecksQuery(clientName, hours), maxResultRecords: 5000 });
-  return useMemo(
-    () =>
-      live([q], ([rs]) => {
-        const by = new Map<string, { all: number; failed: number }>();
-        for (const r of rs) {
-          const url = str(r[OTEL.urlDim]);
-          const total = num(r.total);
-          if (!url || total <= 0) continue;
-          const cur = by.get(url) ?? { all: 0, failed: 0 };
-          cur.all += total;
-          if (num(r[OTEL.codeDim]) >= OTEL.httpFailFrom) cur.failed += total;
-          by.set(url, cur);
-        }
-        return [...by.entries()]
-          .map(([url, v]) => ({ url: url.replace(/^https?:\/\//, ""), pct: 100 - (v.failed / v.all) * 100, checks: v.all }))
-          .sort((a, b) => b.checks - a.checks)
-          .slice(0, top);
-      }),
-    [q, top],
-  );
 }

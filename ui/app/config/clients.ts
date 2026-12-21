@@ -16,12 +16,14 @@ export interface ClientConfig {
   id: string;
   /** Must match the value of the `client` dimension in the OpenTelemetry metrics. */
   name: string;
+  /** Full name shown to people. `name` is the key used in queries and tags, so do not change it for display. */
+  displayName?: string;
   description: string;
   lobs: string[];
   /**
    * Names this client goes by in Dynatrace entity tags. Davis problems carry the tags of the entities
    * they affect, e.g. "Client:T-Mobile". A problem belongs to the client if its `Client` tag value
-   * equals one of these (ignoring case and punctuation). The `name` itself always counts.
+   * equals one of these (ignoring case and punctuation). `name` and `displayName` always count.
    */
   aliases: string[];
   applications: ClientApplication[];
@@ -55,13 +57,15 @@ export const OTEL = {
 
 /**
  * Traceroute metric (OpenTelemetry via Bindplane): `traceroute.hop.latency`, one series per hop.
- * Dimensions: client, host.name, traceroute.trigger, traceroute.hop.index, traceroute.hop.address.
+ * Dimensions: client, host.name, server.address, traceroute.trigger, traceroute.hop.index, traceroute.hop.address.
  */
 export const TRACE = {
   latencyMetric: "traceroute.hop.latency",
   /** The probe host the trace starts from, and what started the trace. */
   sourceDim: "host.name",
   triggerDim: "traceroute.trigger",
+  /** The host the trace goes to. */
+  destDim: "server.address",
   /** The hop's position (1, 2, 3, ...) and its IP / host name. */
   hopIndexDims: ["traceroute.hop.index"],
   hopAddrDims: ["traceroute.hop.address"],
@@ -69,6 +73,23 @@ export const TRACE = {
   latencyWarnMs: 150,
   latencyCritMs: 300,
 };
+
+/**
+ * Entity types of network devices, as listed in a Davis problem's `affected_entity_types` (with or without
+ * the `dt.entity.` prefix). A problem that affects one of these counts as a Network incident.
+ */
+export const NETWORK_ENTITY_TYPES = ["network:device", "network:interface"];
+
+/** Service lines on the client details page. Only the ones marked active have data behind them. */
+export const SERVICE_LINES: { id: string; label: string; active: boolean }[] = [
+  { id: "network", label: "Network", active: true },
+  { id: "azure", label: "Azure Cloud", active: false },
+  { id: "app-db", label: "Application / Database", active: false },
+  { id: "server", label: "Server / Host", active: false },
+  { id: "circuit", label: "Circuit", active: false },
+  { id: "eus", label: "EUS Endpoint", active: false },
+  { id: "telephony", label: "Telephony / Telecom", active: false },
+];
 
 /** Ticket SLA targets (time-to-resolve) per priority, in hours. Used by the Davis ticket tiles. */
 export type Priority = "P1" | "P2" | "P3";
@@ -101,6 +122,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
   {
     id: "tmo",
     name: "TMO",
+    displayName: "T-Mobile",
     description: "T-Mobile care & retention programs",
     lobs: ["Care", "Retention", "Prepaid", "Business"],
     aliases: ["T-Mobile", "TMobile", "T-Mobile US", "TMUS"],
@@ -115,6 +137,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
   {
     id: "uhg",
     name: "UHG",
+    displayName: "UnitedHealth Group",
     description: "UnitedHealth Group member services",
     lobs: ["Member Services", "Provider Services", "Pharmacy"],
     aliases: ["United Health Group", "UnitedHealth Group", "UnitedHealth", "UnitedHealthcare", "UHC"],
@@ -128,6 +151,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
   {
     id: "bby",
     name: "BBY",
+    displayName: "Best Buy",
     description: "Best Buy",
     lobs: [],
     aliases: ["Best Buy", "BestBuy"],
@@ -137,6 +161,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
   {
     id: "cvs",
     name: "CVS",
+    displayName: "CVS Health",
     description: "CVS Health",
     lobs: [],
     aliases: ["CVS Health", "CVS Pharmacy"],
@@ -146,6 +171,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
   {
     id: "wal",
     name: "WAL",
+    displayName: "Walmart",
     description: "Walmart",
     lobs: [],
     aliases: ["WMT", "Wal-Mart"],
@@ -155,6 +181,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
   {
     id: "ttk",
     name: "TTK",
+    displayName: "ByteDance",
     description: "ByteDance",
     lobs: [],
     aliases: ["Tik Tok", "TikTok Inc"],
@@ -164,11 +191,93 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
   {
     id: "att",
     name: "ATT",
+    displayName: "AT&T",
     description: "AT&T",
     lobs: [],
     aliases: ["AT&T", "AT and T"],
     applications: [],
     logo: "./assets/logos/att.svg",
+  },
+  {
+    id: "cnc",
+    name: "CNC",
+    displayName: "Centene",
+    description: "Centene",
+    lobs: [],
+    aliases: ["Centene Corp", "Centene Corporation"],
+    applications: [],
+  },
+  {
+    id: "mac",
+    name: "MAC",
+    displayName: "Macy's",
+    description: "Macy's",
+    lobs: [],
+    aliases: [],
+    applications: [],
+  },
+  {
+    id: "cro",
+    name: "CRO",
+    displayName: "Credit One Bank",
+    description: "Credit One Bank",
+    lobs: [],
+    aliases: ["Credit One"],
+    applications: [],
+  },
+  {
+    id: "drd",
+    name: "DRD",
+    displayName: "DoorDash",
+    description: "DoorDash",
+    lobs: [],
+    aliases: [],
+    applications: [],
+  },
+  {
+    id: "dtv",
+    name: "DTV",
+    displayName: "DIRECTV",
+    description: "DIRECTV",
+    lobs: [],
+    aliases: ["Direct TV"],
+    applications: [],
+  },
+  {
+    id: "esi",
+    name: "ESI",
+    displayName: "Express Scripts",
+    description: "Express Scripts",
+    lobs: [],
+    aliases: [],
+    applications: [],
+  },
+  {
+    id: "int",
+    name: "INT",
+    displayName: "Intuit",
+    description: "Intuit",
+    lobs: [],
+    aliases: [],
+    applications: [],
+  },
+  {
+    id: "lyf",
+    name: "LYF",
+    displayName: "Lyft",
+    description: "Lyft",
+    lobs: [],
+    aliases: [],
+    applications: [],
+  },
+  {
+    id: "usb",
+    name: "USB",
+    displayName: "U.S. Bank",
+    description: "U.S. Bank",
+    lobs: [],
+    aliases: ["US Bank"],
+    applications: [],
   },
 ];
 
@@ -194,21 +303,32 @@ export const CLIENTS: ClientConfig[] = CONFIGURED_CLIENTS;
 /** The configured clients, without the General view. */
 export const REAL_CLIENTS = CLIENTS.filter((c) => c.id !== "general");
 
+/** The name to show people. */
+export const clientLabel = (c: Pick<ClientConfig, "name" | "displayName">) => c.displayName ?? c.name;
+
+/** Every name a client goes by in the data and in tags. */
+export const clientNames = (c: Pick<ClientConfig, "name" | "displayName" | "aliases">) => [
+  c.name,
+  ...(c.displayName ? [c.displayName] : []),
+  ...c.aliases,
+];
+
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /**
- * A configured client by the name used in the data: exact match on name, id or alias first, then a tolerant
- * match (the data value contains a name/alias, e.g. "TMO-Care" or "UHG_prod", or the reverse).
+ * A configured client by the name used in the data: an exact match on name, id or alias, or a value whose
+ * leading words are one of those, e.g. "TMO-Care" or "UHG_prod". Whole words only, so that "Walgreens" is
+ * not taken for WAL: clients that share an entry also share a tile.
  */
 export const findClient = (name: string): ClientConfig | undefined => {
-  const n = normName(name);
-  if (!n) return undefined;
-  const cands = CLIENTS.filter((c) => c.id !== "general");
-  const keys = (c: ClientConfig) => [c.name, c.id, ...c.aliases].map(normName).filter((k) => k.length >= 3);
-  return (
-    cands.find((c) => keys(c).some((k) => k === n)) ??
-    cands.find((c) => keys(c).some((k) => n.includes(k) || (n.length >= 3 && k.includes(n))))
-  );
+  const words = name.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+  // Longest first: "tmobilecare", "tmobile", "t".
+  const prefixes = words.map((_, i) => normName(words.slice(0, words.length - i).join("")));
+  for (const prefix of prefixes) {
+    const hit = REAL_CLIENTS.find((c) => [c.id, ...clientNames(c)].some((k) => normName(k) === prefix));
+    if (hit) return hit;
+  }
+  return undefined;
 };
 
 export const GENERAL = CLIENTS[0];

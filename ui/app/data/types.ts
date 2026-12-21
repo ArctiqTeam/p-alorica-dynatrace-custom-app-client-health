@@ -20,6 +20,8 @@ export interface Ticket {
   affectedName?: string;
   /** Entity tags of the problem, e.g. "Client:T-Mobile". */
   tags?: string[];
+  /** Types of the affected entities, e.g. "dt.entity.host". */
+  entityTypes?: string[];
 }
 
 export interface TicketStats {
@@ -124,6 +126,8 @@ export interface Issue {
 /** An issue plus the Davis problem it was matched to, if any. */
 export interface LinkedIssue extends Issue {
   problem?: Ticket;
+  /** Client the issue belongs to, for lists that cover all clients. */
+  clientLabel?: string;
 }
 
 /* ------------------------------------------------------------------ Detail panels */

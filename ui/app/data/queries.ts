@@ -17,7 +17,8 @@ fetch dt.davis.problems, ${from(hours)}
 | filter not(dt.davis.is_duplicate == true)
 | dedup {display_id}, sort:{timestamp desc}
 | fields display_id, event.id, event.name, event.description, event.category, event.status,
-         event.start, event.end, root_cause_entity_id, root_cause_entity_name, entity_tags
+         event.start, event.end, root_cause_entity_id, root_cause_entity_name, entity_tags,
+         affected_entity_types
 | limit 5000`;
 
 /**
@@ -54,52 +55,35 @@ timeseries checks = sum(${OTEL.httpMetric}),
 
 /* --------------------------------------- OpenTelemetry: one client (detail page) */
 
-/** `null` client = every client (the General view). */
-const clientFilter = (name: string | null) =>
-  name === null ? `isNotNull(${OTEL.clientDim})` : `${OTEL.clientDim} == ${s(name)}`;
+/** The `client` values of one client (it can have several, e.g. per LOB); `null` = every client (the General view). */
+const clientFilter = (names: string[] | null) =>
+  names === null ? `isNotNull(${OTEL.clientDim})` : `(${names.map((n) => `${OTEL.clientDim} == ${s(n)}`).join(" or ")})`;
 
-export const clientHostsQuery = (name: string | null, hours: number) => `
+export const clientHostsQuery = (names: string[] | null, hours: number) => `
 timeseries mem = avg(${OTEL.memoryMetric}),
   by:{${OTEL.lobDim}, ${OTEL.hostDim}},
-  filter: ${clientFilter(name)},
+  filter: ${clientFilter(names)},
   ${from(hours)}`;
 
-export const clientChecksQuery = (name: string | null, hours: number) => `
+export const clientChecksQuery = (names: string[] | null, hours: number) => `
 timeseries checks = sum(${OTEL.httpMetric}),
   by:{${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}},
-  filter: ${clientFilter(name)},
+  filter: ${clientFilter(names)},
   ${from(hours)}`;
 
 /* ------------------------------------------------------------------ Traceroute */
 
 /**
- * Latency per hop of one client's traces: one row per probe host, trigger and hop. The candidate hop
+ * Latency per hop of one client's traces: one row per probe host, destination, trigger and hop. The candidate hop
  * dimensions are all requested; the ones the metric doesn't have come back empty.
  */
-export const traceQuery = (name: string, hours: number) => {
-  const dims = [TRACE.sourceDim, TRACE.triggerDim, ...TRACE.hopIndexDims, ...TRACE.hopAddrDims];
+export const traceQuery = (names: string[], hours: number) => {
+  const dims = [TRACE.sourceDim, TRACE.destDim, TRACE.triggerDim, ...TRACE.hopIndexDims, ...TRACE.hopAddrDims];
   return `
 timeseries v = avg(${TRACE.latencyMetric}),
   by:{${dims.map((d) => d).join(", ")}},
-  filter: ${OTEL.clientDim} == ${s(name)},
+  filter: ${clientFilter(names)},
   ${from(hours)}
 | fieldsAdd avg = arrayAvg(v), last = arrayLast(v), peak = arrayMax(v)
 | fields ${dims.join(", ")}, avg, last, peak`;
 };
-
-/** Clients that have traceroute data (a handful of rows), for the dropdown. */
-export const traceClientsQuery = (hours: number) => `
-timeseries n = count(${TRACE.latencyMetric}),
-  by:{${OTEL.clientDim}},
-  filter: isNotNull(${OTEL.clientDim}),
-  ${from(hours)}, interval: 1h
-| fields ${OTEL.clientDim}`;
-
-/** HTTP checks of one client summed over all probe hosts: one row per URL and status code. */
-export const siteChecksQuery = (name: string, hours: number) => `
-timeseries c = sum(${OTEL.httpMetric}),
-  by:{${OTEL.urlDim}, ${OTEL.codeDim}},
-  filter: ${OTEL.clientDim} == ${s(name)},
-  ${from(hours)}, interval: 1h
-| fieldsAdd total = arraySum(c)
-| fields ${OTEL.urlDim}, ${OTEL.codeDim}, total`;

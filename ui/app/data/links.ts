@@ -1,6 +1,8 @@
 import { getEnvironmentUrl } from "@dynatrace-sdk/app-environment";
-import type { ClientConfig } from "../config/clients";
+import { clientNames, type ClientConfig } from "../config/clients";
 import type { Issue, LinkedIssue, Ticket } from "./types";
+
+type ClientNames = Pick<ClientConfig, "name" | "displayName" | "aliases">;
 
 const environmentUrl = () => {
   try {
@@ -21,9 +23,9 @@ export const problemUrl = (t: Pick<Ticket, "problemId">) =>
 const hostOf = (url: string) => url.replace(/^[a-z]+:\/\//i, "").split(/[/?#:]/)[0];
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** True if the problem carries a `Client:<name>` tag whose value is the client's name or an alias. */
-export function hasClientTag(p: Pick<Ticket, "tags">, client: Pick<ClientConfig, "name" | "aliases">): boolean {
-  const names = new Set([client.name, ...client.aliases].map(norm));
+/** True if the problem carries a `Client:<name>` tag whose value is one of the client's names. */
+export function hasClientTag(p: Pick<Ticket, "tags">, client: ClientNames): boolean {
+  const names = new Set(clientNames(client).map(norm));
   return (p.tags ?? []).some((tag) => {
     const i = tag.indexOf(":");
     return i > 0 && tag.slice(0, i).trim().toLowerCase() === "client" && names.has(norm(tag.slice(i + 1)));
@@ -44,7 +46,7 @@ const KIND_WORDS: Record<Issue["kind"], RegExp> = {
  *     kind of issue (an HTTP monitor problem for a failing HTTP check, a memory problem for a memory issue).
  * Prefers an open problem for an active issue (closed for a recovered one), then the most recent.
  */
-export function matchProblem(issue: Issue, problems: Ticket[], client?: Pick<ClientConfig, "name" | "aliases">): Ticket | undefined {
+export function matchProblem(issue: Issue, problems: Ticket[], client?: ClientNames): Ticket | undefined {
   const needles = (issue.kind === "memory" ? [issue.host] : [hostOf(issue.target), issue.host])
     .filter(Boolean)
     .map((n) => n.toLowerCase());
@@ -64,5 +66,5 @@ export function matchProblem(issue: Issue, problems: Ticket[], client?: Pick<Cli
 export const linkIssues = (
   issues: Issue[],
   problems: Ticket[],
-  client?: Pick<ClientConfig, "name" | "aliases">,
+  client?: ClientNames,
 ): LinkedIssue[] => issues.map((i) => ({ ...i, problem: matchProblem(i, problems, client) }));
