@@ -206,6 +206,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: ["Centene Corp", "Centene Corporation"],
     applications: [],
+    logo: "./assets/logos/cnc.svg",
   },
   {
     id: "mac",
@@ -215,6 +216,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: [],
     applications: [],
+    logo: "./assets/logos/mac.svg",
   },
   {
     id: "cro",
@@ -224,6 +226,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: ["Credit One"],
     applications: [],
+    logo: "./assets/logos/cro.svg",
   },
   {
     id: "drd",
@@ -233,6 +236,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: [],
     applications: [],
+    logo: "./assets/logos/drd.svg",
   },
   {
     id: "dtv",
@@ -242,6 +246,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: ["Direct TV"],
     applications: [],
+    logo: "./assets/logos/dtv.svg",
   },
   {
     id: "esi",
@@ -251,6 +256,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: [],
     applications: [],
+    logo: "./assets/logos/esi.svg",
   },
   {
     id: "int",
@@ -260,6 +266,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: [],
     applications: [],
+    logo: "./assets/logos/int.svg",
   },
   {
     id: "lyf",
@@ -269,6 +276,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     lobs: [],
     aliases: [],
     applications: [],
+    logo: "./assets/logos/lyf.svg",
   },
   {
     id: "usb",
