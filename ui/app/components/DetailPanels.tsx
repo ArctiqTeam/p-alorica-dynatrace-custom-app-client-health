@@ -19,6 +19,7 @@ import { problemUrl } from "../data/links";
 import type {
   AppHealthRow,
   ConnectedPcs,
+  PcSeen,
   Issue,
   LinkedIssue,
   Loadable,
@@ -309,7 +310,7 @@ export const ConnectivityPanel = ({
 
 /* --------------------------------------------------------------- endpoints */
 
-/** Connected PCs: how many of the client's PCs are reporting now, and the share. */
+/** Connected PCs: how many of the client's PCs reported recently, and the share. Ignores the timeframe. */
 export const ConnectedPcsPanel = ({ q }: { q: Loadable<ConnectedPcs> }) => {
   const d = q.data;
   const color = !d ? undefined : d.pct >= 95 ? STATUS_FILL.green : d.pct >= 80 ? STATUS_FILL.amber : STATUS_FILL.red;
@@ -320,9 +321,9 @@ export const ConnectedPcsPanel = ({ q }: { q: Loadable<ConnectedPcs> }) => {
           <Flex alignItems="flex-end" justifyContent="space-between" gap={16} flexWrap="wrap">
             <BigStat
               value={fmt.int(d.connected)}
-              caption={`of ${fmt.int(d.total)} PCs connected${d.offline.length ? ` · ${fmt.int(d.offline.length)} not reporting` : ""}`}
+              caption={`of ${fmt.int(d.total)} PCs seen in the last ${OTEL.knownPcHours} h${d.offline.length ? ` · ${fmt.int(d.offline.length)} not reporting` : ""}`}
             />
-            <BigStat value={fmt.pct(d.pct, d.pct === 100 || d.pct === 0 ? 0 : 1)} color={color} caption="connected" />
+            <BigStat value={fmt.pct(d.pct, d.pct === 100 || d.pct === 0 ? 0 : 1)} color={color} caption={`reported in the last ${OTEL.connectedHours} h`} />
           </Flex>
           <div
             role="progressbar"
@@ -364,7 +365,7 @@ export const ConnectedPcsPanel = ({ q }: { q: Loadable<ConnectedPcs> }) => {
   );
 };
 
-type OfflineRow = ConnectedPcs["offline"][number] & Record<string, unknown>;
+type OfflineRow = Pick<PcSeen, keyof PcSeen>;
 
 const offlineColumns: DataTableColumnDef<OfflineRow>[] = [
   { id: "host", header: "PC", accessor: "host" },
@@ -372,7 +373,7 @@ const offlineColumns: DataTableColumnDef<OfflineRow>[] = [
   {
     id: "lastSeen",
     header: "Last seen",
-    accessor: (r: OfflineRow) => (r.lastSeen ? fmt.ago(r.lastSeen) : "not in this timeframe"),
+    accessor: (r: OfflineRow) => fmt.ago(r.lastSeen),
     width: 170,
   },
 ];

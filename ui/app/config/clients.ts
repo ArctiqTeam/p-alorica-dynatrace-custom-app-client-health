@@ -46,6 +46,13 @@ export const OTEL = {
   primeLob: /(^|[^a-z0-9])prime$/i,
   memoryMetric: "system.memory.utilization",
   httpMetric: "httpcheck.status",
+  /**
+   * A PC counts as connected if it reported in the last `connectedHours`, out of the PCs seen in the last
+   * `knownPcHours`, whatever timeframe is selected. PCs report about once an hour, so a shorter window
+   * would count working PCs as disconnected.
+   */
+  connectedHours: 2,
+  knownPcHours: 24,
   urlDim: "http.url",
   codeDim: "http.status_code",
   /** Host memory utilisation (%) from which a host counts as a warning / critical issue. */

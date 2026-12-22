@@ -73,10 +73,21 @@ export interface CheckSeries {
   points: RawPoint[];
 }
 
+/** When a PC last reported. */
+export interface PcSeen {
+  host: string;
+  lob: string;
+  lastSeen: Date;
+  /** Reported in the last OTEL.connectedHours. */
+  connected: boolean;
+}
+
 /** Everything the detail page needs for one client. */
 export interface ClientRaw {
   hosts: HostSeries[];
   checks: CheckSeries[];
+  /** When each PC last reported; covers OTEL.knownPcHours, not the selected timeframe. */
+  seen: PcSeen[];
 }
 
 export interface HostStat {
@@ -163,8 +174,8 @@ export interface ConnectedPcs {
   total: number;
   connected: number;
   pct: number;
-  /** PCs that have reported in the timeframe but not in the latest data. */
-  offline: { host: string; lob: string; lastSeen: Date | null }[];
+  /** PCs seen in the last OTEL.knownPcHours but not in the last OTEL.connectedHours, newest first. */
+  offline: PcSeen[];
 }
 
 export interface Loadable<T> {

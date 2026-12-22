@@ -13,6 +13,7 @@ import type {
   HostStat,
   Issue,
   NamedSeries,
+  PcSeen,
   RawPoint,
   SiteConnectivity,
   Ticket,
@@ -69,9 +70,35 @@ export function groupByClient(hostRows: Rec[], checkRows: Rec[]): ClientOtel[] {
   return [...map.values()];
 }
 
-/** Per-client timeseries from the two detail queries. */
-export function rawFromRecords(hostRows: Rec[], checkRows: Rec[]): ClientRaw {
+/** When each PC last reported, from clientSeenQuery. */
+export function seenFromRecords(rows: Rec[]): PcSeen[] {
+  const byHost = new Map<string, PcSeen>();
+  for (const r of rows) {
+    const host = str(r[OTEL.hostDim]);
+    const bin = numOrNull(r.seen);
+    const bins = num(r.binCount);
+    const tf = (r.timeframe ?? {}) as { start?: string; end?: string };
+    if (!host || bin === null || !bins || !tf.start || !tf.end) continue;
+    const start = new Date(tf.start).getTime();
+    const end = new Date(tf.end).getTime();
+    const lastSeen = start + ((bin + 1) * (end - start)) / bins;
+    const cur = byHost.get(host);
+    // A PC that moved to another line of business has a row for each: the newest one counts.
+    if (cur && cur.lastSeen.getTime() >= lastSeen) continue;
+    byHost.set(host, {
+      host,
+      lob: str(r[OTEL.lobDim]),
+      lastSeen: new Date(lastSeen),
+      connected: end - lastSeen < OTEL.connectedHours * 3_600_000,
+    });
+  }
+  return [...byHost.values()];
+}
+
+/** One client's timeseries and PCs, from the three detail queries. */
+export function rawFromRecords(hostRows: Rec[], checkRows: Rec[], seenRows: Rec[]): ClientRaw {
   return {
+    seen: seenFromRecords(seenRows),
     hosts: hostRows.map((r) => ({
       host: str(r[OTEL.hostDim]),
       lob: str(r[OTEL.lobDim]),
@@ -96,7 +123,7 @@ export function rawFromRecords(hostRows: Rec[], checkRows: Rec[]): ClientRaw {
 export function filterRaw(raw: ClientRaw, lob: string, hosts?: Set<string>): ClientRaw {
   const keep = (x: { lob: string; host: string }) =>
     (lob === "All" || x.lob === lob) && (!hosts || hosts.has(x.host));
-  return { hosts: raw.hosts.filter(keep), checks: raw.checks.filter(keep) };
+  return { hosts: raw.hosts.filter(keep), checks: raw.checks.filter(keep), seen: raw.seen.filter(keep) };
 }
 
 /* ----------------------------------------------------------------- derived data */
@@ -299,23 +326,13 @@ export function connectivity(raw: ClientRaw): { sites: SiteConnectivity[]; serie
   };
 }
 
-/** Share of the client's hosts that reported memory in each bin. */
-export function connectedPcs(raw: ClientRaw): ConnectedPcs {
-  // A PC is connected when it sent data in either of the two newest bins (the newest is often still filling up).
-  const offline: ConnectedPcs["offline"] = [];
-  let connected = 0;
-  for (const h of raw.hosts) {
-    const n = h.points.length;
-    const recent = h.points.slice(Math.max(0, n - 2));
-    if (recent.some((p) => p.value !== null)) {
-      connected++;
-      continue;
-    }
-    const seen = [...h.points].reverse().find((p) => p.value !== null);
-    offline.push({ host: h.host, lob: h.lob, lastSeen: seen?.end ?? null });
-  }
-  const total = raw.hosts.length;
-  offline.sort((a, b) => (b.lastSeen?.getTime() ?? 0) - (a.lastSeen?.getTime() ?? 0));
+/** How many of the client's PCs are connected, and which are not. */
+export function connectedPcs({ seen }: ClientRaw): ConnectedPcs {
+  const offline = seen
+    .filter((p) => !p.connected)
+    .sort((a, b) => b.lastSeen.getTime() - a.lastSeen.getTime());
+  const total = seen.length;
+  const connected = total - offline.length;
   return { total, connected, pct: total ? (connected / total) * 100 : 0, offline };
 }
 

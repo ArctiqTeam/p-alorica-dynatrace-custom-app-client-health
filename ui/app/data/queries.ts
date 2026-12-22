@@ -65,6 +65,19 @@ timeseries mem = avg(${OTEL.memoryMetric}),
   filter: ${clientFilter(names)},
   ${from(hours)}`;
 
+/**
+ * One row per PC: the newest 5-minute bin in which it reported. Always covers the last OTEL.knownPcHours, so
+ * that which PCs are connected does not depend on the selected timeframe.
+ */
+export const clientSeenQuery = (names: string[] | null) => `
+timeseries mem = avg(${OTEL.memoryMetric}),
+  by:{${OTEL.lobDim}, ${OTEL.hostDim}},
+  filter: ${clientFilter(names)},
+  ${from(OTEL.knownPcHours)}, interval: 5m
+| fieldsAdd bins = if(isNotNull(mem[]), iIndex())
+| fieldsAdd seen = arrayMax(bins), binCount = arraySize(mem)
+| fields ${OTEL.lobDim}, ${OTEL.hostDim}, seen, binCount, timeframe`;
+
 export const clientChecksQuery = (names: string[] | null, hours: number) => `
 timeseries checks = sum(${OTEL.httpMetric}),
   by:{${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}},

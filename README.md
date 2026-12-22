@@ -20,6 +20,10 @@ General PC filters apply only to application health, availability and the networ
 client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has none. A PC is Prime
 when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General.
 
+A PC is connected if it reported in the last 2 hours (`OTEL.connectedHours`), out of the PCs seen in the last 24 hours
+(`OTEL.knownPcHours`). This does not change with the selected timeframe. PCs report about once an hour, so one that
+goes offline can take up to 2 hours to show.
+
 ## Where the data comes from
 
 Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/config/clients.ts`.
