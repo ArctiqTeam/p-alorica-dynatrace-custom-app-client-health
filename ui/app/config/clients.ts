@@ -44,6 +44,10 @@ export const OTEL = {
   hostDim: "host.name",
   /** Lines of business whose PCs are Prime, e.g. "ABF_Prime". Every other PC is General. */
   primeLob: /(^|[^a-z0-9])prime$/i,
+  /** The site code a PC name starts with: three letters and two digits, e.g. "GDL02" in "GDL02ABFDA03HBL". */
+  siteCode: /^[a-z]{3}\d{2}(?=[a-z0-9])/i,
+  /** Regions that network device names and `Site` tags start with, e.g. "APAC-CUB02". */
+  regions: ["APAC", "EMEA", "LATAM", "NA"],
   memoryMetric: "system.memory.utilization",
   httpMetric: "httpcheck.status",
   /**
