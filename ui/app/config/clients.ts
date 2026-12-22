@@ -280,12 +280,22 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     logo: "./assets/logos/usb.svg",
   },
   {
+    id: "abf",
+    name: "ABF",
+    displayName: "Abercrombie & Fitch",
+    description: "Abercrombie & Fitch",
+    aliases: ["Abercrombie and Fitch", "Abercrombie"],
+    applications: GENERIC_APPS,
+    logo: "./assets/logos/abf.svg",
+  },
+  {
     id: "aly",
     name: "ALY",
     displayName: "Ally Bank",
     description: "Ally Bank DCC",
     aliases: ["Ally", "Ally Bank DCC"],
     applications: GENERIC_APPS,
+    logo: "./assets/logos/aly.svg",
   },
   {
     id: "bcb",
@@ -294,6 +304,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     description: "Blue Cross Blue Shield of Michigan",
     aliases: ["BCBS", "BCBSM", "Blue Cross Blue Shield of Michigan"],
     applications: GENERIC_APPS,
+    logo: "./assets/logos/bcb.svg",
   },
   {
     id: "jpm",
@@ -302,6 +313,7 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     description: "JPMorgan Chase",
     aliases: ["JP Morgan", "JPMorgan", "JPMC", "JP Morgan Chase", "Chase"],
     applications: GENERIC_APPS,
+    logo: "./assets/logos/jpm.svg",
   },
 ];
 
