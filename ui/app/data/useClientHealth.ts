@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
 import type { Priority } from "../config/clients";
 import { rawFromRecords } from "./otel";
-import { clientChecksQuery, clientHostsQuery, problemNamesQuery, problemsQuery } from "./queries";
+import { clientChecksQuery, clientHostsQuery, clientSeenQuery, problemNamesQuery, problemsQuery } from "./queries";
 import type { ClientRaw, Loadable, Ticket } from "./types";
 import { date, str, type Rec } from "./util";
 
@@ -83,5 +83,9 @@ export function useProblems(hours: number): Loadable<Ticket[]> {
 export function useClientRaw(names: string[] | null, hours: number): Loadable<ClientRaw> {
   const hostsQ = useDql({ query: clientHostsQuery(names, hours), maxResultRecords: 50000 });
   const checksQ = useDql({ query: clientChecksQuery(names, hours), maxResultRecords: 50000 });
-  return useMemo(() => live([hostsQ, checksQ], ([h, c]) => rawFromRecords(h, c)), [hostsQ, checksQ]);
+  const seenQ = useDql({ query: clientSeenQuery(names), maxResultRecords: 50000 });
+  return useMemo(
+    () => live([hostsQ, checksQ, seenQ], ([h, c, s]) => rawFromRecords(h, c, s)),
+    [hostsQ, checksQ, seenQ],
+  );
 }

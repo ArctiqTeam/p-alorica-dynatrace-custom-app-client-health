@@ -15,6 +15,15 @@ A Dynatrace AppEngine app that shows each client's operational health, built fro
 
 The client, timeframe and filters are in the URL, so links can be shared.
 
+On the client details page, the line of business applies to the whole page except the service lines. The Prime PC and
+General PC filters apply only to application health, availability and the network path, so a healthy PC can't hide a
+client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has none. A PC is Prime
+when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General.
+
+A PC is connected if it reported in the last 2 hours (`OTEL.connectedHours`), out of the PCs seen in the last 24 hours
+(`OTEL.knownPcHours`). This does not change with the selected timeframe. PCs report about once an hour, so one that
+goes offline can take up to 2 hours to show.
+
 ## Where the data comes from
 
 Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/config/clients.ts`.
@@ -41,11 +50,13 @@ in `SERVICE_LINES`: each needs its own count and problem list before it is marke
 - **Green**: nothing active
 - **Grey (No data)**: a configured client with no OpenTelemetry metrics in the timeframe
 
-An issue is *active* if it is still happening in the latest data bin; otherwise it shows as *recovered* and does not
-affect the colour. Thresholds are in `OTEL`; the rules are in `summarise()` in `ui/app/data/otel.ts`.
+A failing HTTP check is *active* while at least one PC got that error the last time the URL answered it (within the
+last 24 hours). High memory is active if it is in the host's latest data. A URL gives no response while no PC got an
+answer in its latest check, within the last 6 hours (`OTEL.checkHours`). Otherwise the issue shows as *recovered* and
+does not affect the colour. Thresholds are in `OTEL`; the rules are in `summarise()` in `ui/app/data/otel.ts`.
 
 Clients are discovered from the `client` values in the data, so new clients appear without any change. A client
-named in `ui/app/config/clients.ts` also gets its full name (`displayName`), logo, LOB names and description. It is
+named in `ui/app/config/clients.ts` also gets its full name (`displayName`), logo and description. It is
 matched by the leading words of the value, so `TMO` and `TMO-Care` share a tile. `name` is the data key: leave it as is.
 Memory values up to 1.5 are treated as fractions (OpenTelemetry's 0–1) and shown as percentages.
 

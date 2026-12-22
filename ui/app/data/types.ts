@@ -69,15 +69,26 @@ export interface CheckSeries {
   host: string;
   lob: string;
   url: string;
-  /** 0 when the row has no status code: the check ran but its result was not in that row (see `CheckStat.reporting`). */
+  /** 0 when the row has no status code: the check ran but its result was not in that row (see `CheckStat.ranHoursAgo`). */
   code: number;
   points: RawPoint[];
+}
+
+/** When a PC last reported. */
+export interface PcSeen {
+  host: string;
+  lob: string;
+  lastSeen: Date;
+  /** Reported in the last OTEL.connectedHours. */
+  connected: boolean;
 }
 
 /** Everything the detail page needs for one client. */
 export interface ClientRaw {
   hosts: HostSeries[];
   checks: CheckSeries[];
+  /** When each PC last reported; covers OTEL.knownPcHours, not the selected timeframe. */
+  seen: PcSeen[];
 }
 
 export interface HostStat {
@@ -95,15 +106,13 @@ export interface CheckStat {
   code: number;
   /** Sum of httpcheck.status over the window. */
   total: number;
-  /** Value in the latest bin: > 0 means this status code is happening now. */
-  last: number;
+  /** Hours since this PC last got this status code from the URL; null = never in the window. */
+  hoursAgo: number | null;
   /**
-   * The check ran recently (data in the two newest bins). A check that gets no response still writes rows,
-   * with the value 0 and no status code, so "reporting" without any "responding" row means no response.
+   * Hours since the check last wrote this row, whatever its value. A check that gets no response still writes
+   * rows, with the value 0 and no status code, so a PC whose newest run has no code got no response.
    */
-  reporting: boolean;
-  /** The check recently got an HTTP response with this status code. */
-  responding: boolean;
+  ranHoursAgo: number | null;
 }
 
 /** Scalar OpenTelemetry stats of one client (what the honeycomb needs). */
@@ -176,8 +185,8 @@ export interface ConnectedPcs {
   total: number;
   connected: number;
   pct: number;
-  /** PCs that have reported in the timeframe but not in the latest data. */
-  offline: { host: string; lob: string; lastSeen: Date | null }[];
+  /** PCs seen in the last OTEL.knownPcHours but not in the last OTEL.connectedHours, newest first. */
+  offline: PcSeen[];
 }
 
 export interface Loadable<T> {
