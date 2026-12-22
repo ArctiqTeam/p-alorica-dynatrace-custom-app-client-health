@@ -15,11 +15,14 @@ A Dynatrace AppEngine app that shows each client's operational health, built fro
 
 The client, timeframe and filters are in the URL, so links can be shared.
 
-On the client details page, the line of business and the site apply to the whole page except the service lines. The
-Prime PC and General PC filters apply only to application health, availability and the network path, so a healthy PC
-can't hide a client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has none.
-A PC is Prime when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General. A PC's site is
-the code its name starts with, such as `GDL02` (`OTEL.siteCode`); PCs without one are listed under "Other".
+On the client details page, the line of business, region and site apply to the whole page except the service lines.
+The Prime PC and General PC filters apply only to application health, availability and the network path, so a healthy
+PC can't hide a client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has
+none. A PC is Prime when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General.
+
+A PC's site is the code its name starts with, such as `GDL02` (`OTEL.siteCode`); PCs without one are listed under
+"Other". A site's region comes from the names and `Site` tags of the network devices there, such as `APAC-CUB02`
+(`OTEL.regions`). PCs at sites without network devices, such as the `WAH` ones, are listed under "Unknown".
 
 A PC is connected if it reported in the last 2 hours (`OTEL.connectedHours`), out of the PCs seen in the last 24 hours
 (`OTEL.knownPcHours`). This does not change with the selected timeframe. PCs report about once an hour, so one that
@@ -34,6 +37,8 @@ Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/c
 | `system.memory.utilization` | `client`, `lob`, `host.name` | Host memory issues, hosts reporting |
 | `httpcheck.status` | `client`, `lob`, `host.name`, `http.url`, `http.status_code` | Failing HTTP checks, availability |
 | `traceroute.hop.latency` | `client`, `host.name`, `server.address`, `traceroute.trigger`, `traceroute.hop.index`, `traceroute.hop.address` | Trace routes |
+
+The region of each site comes from the network device entities (`dt.entity.network:device`).
 
 The DQL is in `ui/app/data/queries.ts`. The ticket tiles are calculated from the OpenTelemetry metrics. Davis
 problems (`dt.davis.problems`, matched by the `Client` entity tag) feed the problems screen and the service lines.

@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
 import type { Priority } from "../config/clients";
 import { rawFromRecords } from "./otel";
-import { clientChecksQuery, clientHostsQuery, clientSeenQuery, problemNamesQuery, problemsQuery } from "./queries";
+import { clientChecksQuery, clientHostsQuery, clientSeenQuery, problemNamesQuery, problemsQuery, siteRegionsQuery } from "./queries";
+import { regionsFromRecords, type SiteRegions } from "./sites";
 import type { ClientRaw, Loadable, Ticket } from "./types";
 import { date, str, type Rec } from "./util";
 
@@ -88,4 +89,10 @@ export function useClientRaw(names: string[] | null, hours: number): Loadable<Cl
     () => live([hostsQ, checksQ, seenQ], ([h, c, s]) => rawFromRecords(h, c, s)),
     [hostsQ, checksQ, seenQ],
   );
+}
+
+/** The region of each site, from the network devices. */
+export function useSiteRegions(): Loadable<SiteRegions> {
+  const q = useDql({ query: siteRegionsQuery(), maxResultRecords: 5000 });
+  return useMemo(() => live([q], ([rows]) => regionsFromRecords(rows)), [q]);
 }

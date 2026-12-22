@@ -2,7 +2,6 @@
  * Turns OpenTelemetry host and HTTP-check metrics into client health.
  * Pure functions: query rows in, issues, incidents and health out.
  */
-import { ALL_SITES, siteOf } from "./sites";
 import { OTEL, type ClientConfig } from "../config/clients";
 import type {
   AppHealthRow,
@@ -126,10 +125,10 @@ export function rawFromRecords(hostRows: Rec[], checkRows: Rec[], seenRows: Rec[
 
 /* --------------------------------------------------------------------- filters */
 
-/** One line of business and one site ("All" = every one) and, optionally, only some PCs. */
-export function filterRaw(raw: ClientRaw, lob: string, hosts?: Set<string>, site: string = ALL_SITES): ClientRaw {
+/** One line of business ("All" = every one) and, optionally, only some PCs. */
+export function filterRaw(raw: ClientRaw, lob: string, hosts?: Set<string>): ClientRaw {
   const keep = (x: { lob: string; host: string }) =>
-    (lob === "All" || x.lob === lob) && (!hosts || hosts.has(x.host)) && (site === ALL_SITES || siteOf(x.host) === site);
+    (lob === "All" || x.lob === lob) && (!hosts || hosts.has(x.host));
   return { hosts: raw.hosts.filter(keep), checks: raw.checks.filter(keep), seen: raw.seen.filter(keep) };
 }
 

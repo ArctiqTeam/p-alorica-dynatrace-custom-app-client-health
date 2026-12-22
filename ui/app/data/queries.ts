@@ -33,6 +33,22 @@ fetch dt.davis.problems, ${from(hours)}
 | fields display_id, affectedName
 | limit 5000`;
 
+/* ------------------------------------------------------------------- Regions */
+
+/**
+ * The region of each site, from the names ("EMEA-EGY01-R-V-MDF-001") and tags ("Site:APAC-CUB02") of the network
+ * devices. PCs only carry their site.
+ */
+export const siteRegionsQuery = () => `
+fetch \`dt.entity.network:device\`, from: now()-7d
+| fieldsAdd src = arrayConcat(array(entity.name), tags)
+| expand src
+| fieldsAdd parts = splitString(trim(arrayLast(splitString(src, ":"))), "-")
+| fieldsAdd region = upper(parts[0]), site = upper(parts[1])
+| filter in(region, {${OTEL.regions.map(s).join(", ")}}) and isNotNull(site)
+| summarize devices = count(), by:{site, region}
+| fields site, region`;
+
 /* ------------------------------------------- OpenTelemetry: all clients (honeycomb) */
 
 /** One row per host: memory over the window, split by client. */

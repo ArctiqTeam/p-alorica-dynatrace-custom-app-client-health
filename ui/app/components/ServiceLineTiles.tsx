@@ -23,7 +23,7 @@ export const ServiceLineTiles = ({
       <Flex flexDirection="column" gap={2}>
         <Heading level={4}>Active incidents by service line</Heading>
         <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-          For the whole client. The LOB, site and PC filters below do not apply here.
+          For the whole client. The LOB, region, site and PC filters below do not apply here.
         </Text>
       </Flex>
       <Grid gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))" gap={16}>

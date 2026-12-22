@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Flex, Grid, Surface } from "@dynatrace/strato-components/layouts";
 import { Heading, Text } from "@dynatrace/strato-components/typography";
@@ -35,9 +35,9 @@ import { ALL_GENERAL, ALL_PCS, ALL_PRIME, hostsOf, pcGroups, selectedPc, type Pc
 import { queryNames, usePortfolio } from "../data/portfolio";
 import { networkProblems } from "../data/serviceLines";
 import { computeTicketStats } from "../data/stats";
-import { ALL_SITES, OTHER_SITE, sitesOf } from "../data/sites";
+import { ALL, OTHER, countPcs, filterPcs, regionOf, siteOf, type PcCount } from "../data/sites";
 import { mapLoadable } from "../data/util";
-import { useClientRaw, useProblems } from "../data/useClientHealth";
+import { useClientRaw, useProblems, useSiteRegions } from "../data/useClientHealth";
 
 const unique = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
 
@@ -52,6 +52,12 @@ const pcOptions = (kind: string, all: string, pcs: Pc[]) =>
         ...pcs.map((p) => ({ value: p.host, label: p.connected ? p.host : `${p.host} · not reporting` })),
       ]
     : [{ value: NO_PC, label: `No ${kind} PCs` }];
+
+/** Options of the region and site dropdowns, with their number of PCs. */
+const countOptions = (counts: PcCount[], other: string) => [
+  { value: ALL, label: "All" },
+  ...counts.map((c) => ({ value: c.id, label: `${c.id === OTHER ? other : c.id} (${c.pcs})` })),
+];
 
 /** Resolves the client in the URL first, so its details are queried once, for the right client. */
 export const ClientHealth = () => {
@@ -97,6 +103,7 @@ const ClientDetails = ({
   const label = clientLabel(client);
 
   const raw = useClientRaw(names, hours);
+  const regionsQ = useSiteRegions();
   const problems = useProblems(hours);
   const network = useMemo(
     () => mapLoadable(problems, (ps) => networkProblems(ps, names ? client : undefined)),
@@ -108,12 +115,26 @@ const ClientDetails = ({
   );
   const lob = lobOptions.includes(params.get("lob") ?? "") ? (params.get("lob") as string) : "All";
 
-  // Filters are applied here, so changing them does not re-run any query. The line of business and the site apply
-  // to the whole page; the PC only to what one PC sees, so that a healthy PC can't make a client in trouble look fine.
+  // Filters are applied here, so changing them does not re-run any query. The line of business, region and site
+  // apply to the whole page; the PC only to what one PC sees, so that a healthy PC can't make a client in trouble look fine.
   const inLob = useMemo(() => mapLoadable(raw, (r) => filterRaw(r, lob)), [raw, lob]);
-  const sites = useMemo(() => (inLob.data ? sitesOf(inLob.data) : []), [inLob.data]);
-  const site = sites.find((s) => s.id === params.get("site"))?.id ?? ALL_SITES;
-  const filtered = useMemo(() => mapLoadable(inLob, (r) => filterRaw(r, "All", undefined, site)), [inLob, site]);
+  const siteRegions = regionsQ.data;
+  const regionOfPc = useCallback((host: string) => (siteRegions ? regionOf(host, siteRegions) : OTHER), [siteRegions]);
+  const regions = useMemo(
+    () => (inLob.data && siteRegions ? countPcs(inLob.data, regionOfPc) : []),
+    [inLob.data, siteRegions, regionOfPc],
+  );
+  const wantedRegion = params.get("region") ?? ALL;
+  const region = regions.find((r) => r.id === wantedRegion)?.id ?? ALL;
+  // A linked region can't be applied yet: keep loading instead of showing every region's PCs first.
+  const waiting = regionsQ.isLoading && wantedRegion !== ALL;
+  const inRegion = useMemo(
+    () => (waiting ? { data: undefined, isLoading: true } : mapLoadable(inLob, (r) => filterPcs(r, regionOfPc, region))),
+    [inLob, regionOfPc, region, waiting],
+  );
+  const sites = useMemo(() => (inRegion.data ? countPcs(inRegion.data, siteOf) : []), [inRegion.data]);
+  const site = sites.find((s) => s.id === params.get("site"))?.id ?? ALL;
+  const filtered = useMemo(() => mapLoadable(inRegion, (r) => filterPcs(r, siteOf, site)), [inRegion, site]);
   const groups = useMemo(() => pcGroups(filtered.data ?? { hosts: [], checks: [], seen: [] }), [filtered.data]);
   const pc = selectedPc(params.get("host"), params.get("path"), groups, names === null);
   const pcHosts = useMemo(() => hostsOf(pc, groups), [pc, groups]);
@@ -130,8 +151,9 @@ const ClientDetails = ({
           ? "all General PCs"
           : `${pc} (${primeValue === pc ? "Prime" : "General"})`;
   const everything = names === null ? "all clients" : "the whole client";
-  const siteLabel = site === ALL_SITES ? "" : site === OTHER_SITE ? "PCs without a site code" : `site ${site}`;
-  const scope = [lob === "All" ? "" : lob, siteLabel].filter(Boolean).join(", ") || everything;
+  const regionLabel = region === ALL ? "" : region === OTHER ? "PCs with no known region" : `region ${region}`;
+  const siteLabel = site === ALL ? "" : site === OTHER ? "PCs without a site code" : `site ${site}`;
+  const scope = [lob === "All" ? "" : lob, regionLabel, siteLabel].filter(Boolean).join(", ") || everything;
   const summary = useMemo(
     () => mapLoadable(filtered, (r) => summarise(client, statsFromRaw(r, client.name))),
     [filtered, client],
@@ -145,12 +167,12 @@ const ClientDetails = ({
     [filtered, hours],
   );
 
-  // Source PCs left by the filters, for the traceroutes (which carry a PC but no LOB or site).
+  // Source PCs left by the filters, for the traceroutes (which carry a PC but no LOB, region or site).
   const hosts = useMemo(() => {
-    if (lob === "All" && site === ALL_SITES && !pcHosts) return undefined;
+    if (lob === "All" && region === ALL && site === ALL && !pcHosts) return undefined;
     const r = pcRaw.data;
     return new Set([...(r?.hosts ?? []), ...(r?.checks ?? [])].map((x) => x.host));
-  }, [pcRaw.data, lob, site, pcHosts]);
+  }, [pcRaw.data, lob, region, site, pcHosts]);
 
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -173,7 +195,7 @@ const ClientDetails = ({
             {client.description !== label && (
               <Text style={{ color: Colors.Text.Neutral.Subdued }}>{client.description}</Text>
             )}
-            {(lob !== "All" || site !== ALL_SITES) && (
+            {(lob !== "All" || region !== ALL || site !== ALL) && (
               <Text style={{ fontWeight: 600 }}>Showing only {scope}, not {everything}</Text>
             )}
           </Flex>
@@ -184,7 +206,7 @@ const ClientDetails = ({
               width={200}
               options={clients.map((c) => ({ value: c.id, label: clientLabel(c) }))}
               // Reset dependent filters when the customer changes.
-              onChange={(v) => update({ client: v, lob: "All", site: ALL_SITES, host: "", path: "" })}
+              onChange={(v) => update({ client: v, lob: "All", region: ALL, site: ALL, host: "", path: "" })}
             />
             <FilterSelect
               label="Timeframe"
@@ -220,16 +242,21 @@ const ClientDetails = ({
           value={lob}
           width={280}
           options={lobOptions.map((x) => ({ value: x, label: x }))}
-          onChange={(v) => update({ lob: v, site: ALL_SITES, host: "", path: "" })}
+          onChange={(v) => update({ lob: v, region: ALL, site: ALL, host: "", path: "" })}
+        />
+        <FilterSelect
+          label="Region"
+          value={region}
+          width={180}
+          disabled={!siteRegions}
+          options={siteRegions || regionsQ.isLoading ? countOptions(regions, "Unknown") : [{ value: ALL, label: "Unavailable" }]}
+          onChange={(v) => update({ region: v, site: ALL, host: "", path: "" })}
         />
         <FilterSelect
           label="Site"
           value={site}
           width={180}
-          options={[
-            { value: ALL_SITES, label: "All" },
-            ...sites.map((s) => ({ value: s.id, label: `${s.id === OTHER_SITE ? "Other" : s.id} (${s.pcs})` })),
-          ]}
+          options={countOptions(sites, "Other")}
           onChange={(v) => update({ site: v, host: "", path: "" })}
         />
         <FilterSelect
