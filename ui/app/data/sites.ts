@@ -1,6 +1,6 @@
 /**
  * Sites and regions of a client's PCs. A PC's site is the code its name starts with (OTEL.siteCode); the region of
- * a site comes from the network devices there.
+ * a site comes from the network devices there, or from OTEL.siteRegions if it has none.
  */
 import { OTEL } from "../config/clients";
 import type { ClientRaw } from "./types";
@@ -26,8 +26,11 @@ export function regionsFromRecords(rows: Rec[]): SiteRegions {
 
 export const siteOf = (host: string) => OTEL.siteCode.exec(host)?.[0].toUpperCase() ?? OTHER;
 
-/** A PC's region, or OTHER if its name has no site code or no network device gives the site's region. */
-export const regionOf = (host: string, regions: SiteRegions) => regions.get(siteOf(host)) ?? OTHER;
+/** A PC's region: from the network devices at its site, else from OTEL.siteRegions, else OTHER. */
+export const regionOf = (host: string, regions: SiteRegions) => {
+  const site = siteOf(host);
+  return regions.get(site) ?? OTEL.siteRegions[site] ?? OTHER;
+};
 
 export interface PcCount {
   id: string;
