@@ -3,7 +3,7 @@
  *
  * Health comes from OpenTelemetry metrics in Grail, split by the `client` dimension
  * (see OTEL below). Clients found in that data show up on the honeycomb even if they
- * are not listed here; listing one only adds a logo, LOB names and an alias.
+ * are not listed here; listing one only adds a full name, a logo and aliases.
  */
 
 export interface ClientApplication {
@@ -19,7 +19,6 @@ export interface ClientConfig {
   /** Full name shown to people. `name` is the key used in queries and tags, so do not change it for display. */
   displayName?: string;
   description: string;
-  lobs: string[];
   /**
    * Names this client goes by in Dynatrace entity tags. Davis problems carry the tags of the entities
    * they affect, e.g. "Client:T-Mobile". A problem belongs to the client if its `Client` tag value
@@ -43,6 +42,8 @@ export const OTEL = {
   clientDim: "client",
   lobDim: "lob",
   hostDim: "host.name",
+  /** Lines of business whose PCs are Prime, e.g. "ABF_Prime". Every other PC is General. */
+  primeLob: /(^|[^a-z0-9])prime$/i,
   memoryMetric: "system.memory.utilization",
   httpMetric: "httpcheck.status",
   urlDim: "http.url",
@@ -111,7 +112,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     id: "general",
     name: "General",
     description: "All clients – operations-wide view",
-    lobs: [],
     aliases: [],
     applications: [
       { host: "softphone.alorica.com", kind: "telephony" },
@@ -124,7 +124,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "TMO",
     displayName: "T-Mobile",
     description: "T-Mobile care & retention programs",
-    lobs: ["Care", "Retention", "Prepaid", "Business"],
     aliases: ["T-Mobile", "TMobile", "T-Mobile US", "TMUS"],
     applications: [
       { host: "softphone.alorica.com", kind: "telephony" },
@@ -139,7 +138,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "UHG",
     displayName: "UnitedHealth Group",
     description: "UnitedHealth Group member services",
-    lobs: ["Member Services", "Provider Services", "Pharmacy"],
     aliases: ["United Health Group", "UnitedHealth Group", "UnitedHealth", "UnitedHealthcare", "UHC"],
     applications: [
       { host: "softphone.alorica.com", kind: "telephony" },
@@ -153,7 +151,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "BBY",
     displayName: "Best Buy",
     description: "Best Buy",
-    lobs: [],
     aliases: ["Best Buy", "BestBuy"],
     applications: [],
     logo: "./assets/logos/BBY.png",
@@ -163,7 +160,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "CVS",
     displayName: "CVS Health",
     description: "CVS Health",
-    lobs: [],
     aliases: ["CVS Health", "CVS Pharmacy"],
     applications: [],
     logo: "./assets/logos/cvs.svg",
@@ -173,7 +169,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "WAL",
     displayName: "Walmart",
     description: "Walmart",
-    lobs: [],
     aliases: ["WMT", "Wal-Mart"],
     applications: [],
     logo: "./assets/logos/wal.svg",
@@ -183,7 +178,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "TTK",
     displayName: "ByteDance",
     description: "ByteDance",
-    lobs: [],
     aliases: ["Tik Tok", "TikTok Inc"],
     applications: [],
     logo: "./assets/logos/ttk.svg",
@@ -193,7 +187,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "ATT",
     displayName: "AT&T",
     description: "AT&T",
-    lobs: [],
     aliases: ["AT&T", "AT and T"],
     applications: [],
     logo: "./assets/logos/att.svg",
@@ -203,7 +196,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "CNC",
     displayName: "Centene",
     description: "Centene",
-    lobs: [],
     aliases: ["Centene Corp", "Centene Corporation"],
     applications: [],
     logo: "./assets/logos/cnc.svg",
@@ -213,7 +205,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "MAC",
     displayName: "Macy's",
     description: "Macy's",
-    lobs: [],
     aliases: [],
     applications: [],
     logo: "./assets/logos/mac.svg",
@@ -223,7 +214,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "CRO",
     displayName: "Credit One Bank",
     description: "Credit One Bank",
-    lobs: [],
     aliases: ["Credit One"],
     applications: [],
     logo: "./assets/logos/cro.svg",
@@ -233,7 +223,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "DRD",
     displayName: "DoorDash",
     description: "DoorDash",
-    lobs: [],
     aliases: [],
     applications: [],
     logo: "./assets/logos/drd.svg",
@@ -243,7 +232,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "DTV",
     displayName: "DIRECTV",
     description: "DIRECTV",
-    lobs: [],
     aliases: ["Direct TV"],
     applications: [],
     logo: "./assets/logos/dtv.svg",
@@ -253,7 +241,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "ESI",
     displayName: "Express Scripts",
     description: "Express Scripts",
-    lobs: [],
     aliases: [],
     applications: [],
     logo: "./assets/logos/esi.svg",
@@ -263,7 +250,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "INT",
     displayName: "Intuit",
     description: "Intuit",
-    lobs: [],
     aliases: [],
     applications: [],
     logo: "./assets/logos/int.svg",
@@ -273,7 +259,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "LYF",
     displayName: "Lyft",
     description: "Lyft",
-    lobs: [],
     aliases: [],
     applications: [],
     logo: "./assets/logos/lyf.svg",
@@ -283,7 +268,6 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     name: "USB",
     displayName: "U.S. Bank",
     description: "U.S. Bank",
-    lobs: [],
     aliases: ["US Bank"],
     applications: [],
     logo: "./assets/logos/usb.svg",
@@ -301,7 +285,6 @@ export const makeClient = (name: string, extra: Partial<ClientConfig> = {}): Cli
   id: slug(name),
   name,
   description: "Found in OpenTelemetry data",
-  lobs: [],
   aliases: [],
   applications: GENERIC_APPS,
   ...extra,
