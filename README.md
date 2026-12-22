@@ -46,12 +46,13 @@ in `SERVICE_LINES`: each needs its own count and problem list before it is marke
 ### Health rules
 
 - **Red**: an active critical issue: an HTTP check with status ≥ 500, or a host with memory ≥ 95%
-- **Amber**: an active warning: an HTTP check with status ≥ 400, or a host with memory ≥ 85%
+- **Amber**: an active warning: an HTTP check with status ≥ 400, a URL that is checked but gives no PC a response, or a host with memory ≥ 85%
 - **Green**: nothing active
 - **Grey (No data)**: a configured client with no OpenTelemetry metrics in the timeframe
 
 A failing HTTP check is *active* while at least one PC got that error the last time the URL answered it (within the
-last 24 hours). High memory is active if it is in the host's latest data. Otherwise the issue shows as *recovered* and
+last 24 hours). High memory is active if it is in the host's latest data. A URL gives no response while no PC got an
+answer in its latest check, within the last 6 hours (`OTEL.checkHours`). Otherwise the issue shows as *recovered* and
 does not affect the colour. Thresholds are in `OTEL`; the rules are in `summarise()` in `ui/app/data/otel.ts`.
 
 Clients are discovered from the `client` values in the data, so new clients appear without any change. A client

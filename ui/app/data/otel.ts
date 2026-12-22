@@ -58,15 +58,19 @@ export function groupByClient(hostRows: Rec[], checkRows: Rec[], hours: number):
   for (const r of checkRows) {
     const name = str(r[OTEL.clientDim]);
     if (!name) continue;
-    const lastBin = numOrNull(r.lastBin);
     const bins = num(r.binCount);
+    const hoursSince = (v: unknown) => {
+      const bin = numOrNull(v);
+      return bin === null || !bins ? null : ((bins - 1 - bin) / bins) * hours;
+    };
     get(name).checks.push({
       host: str(r[OTEL.hostDim]),
       lob: str(r[OTEL.lobDim]),
       url: str(r[OTEL.urlDim]),
       code: num(r[OTEL.codeDim]),
       total: num(r.total),
-      hoursAgo: lastBin === null || !bins ? null : ((bins - 1 - lastBin) / bins) * hours,
+      hoursAgo: hoursSince(r.lastBin),
+      ranHoursAgo: hoursSince(r.ranBin),
     });
   }
   return [...map.values()];
@@ -137,15 +141,19 @@ export function statsFromRaw(raw: ClientRaw, name: string): ClientOtel {
     return [{ host: h.host, lob: h.lob, memAvg: avg(v), memMax: Math.max(...v), memLast: v[v.length - 1] }];
   });
   const checks: CheckStat[] = raw.checks.map((c) => {
-    const hit = c.points.reduce<RawPoint | undefined>((m, p) => ((p.value ?? 0) > 0 ? p : m), undefined);
     const end = c.points[c.points.length - 1]?.end.getTime();
+    const hoursSinceLast = (test: (v: number) => boolean) => {
+      const p = c.points.reduce<RawPoint | undefined>((m, x) => (x.value !== null && test(x.value) ? x : m), undefined);
+      return p ? (end - p.end.getTime()) / 3_600_000 : null;
+    };
     return {
       host: c.host,
       lob: c.lob,
       url: c.url,
       code: c.code,
       total: sum(present(c.points)),
-      hoursAgo: hit ? (end - hit.end.getTime()) / 3_600_000 : null,
+      hoursAgo: hoursSinceLast((v) => v > 0),
+      ranHoursAgo: hoursSinceLast(() => true),
     };
   });
   return { name, hosts, checks };
@@ -165,6 +173,37 @@ export function currentChecks(checks: CheckStat[]): Set<CheckStat> {
   return new Set(
     checks.filter((c) => c.hoursAgo !== null && c.hoursAgo <= OTEL.knownPcHours && c.hoursAgo === newest.get(key(c))),
   );
+}
+
+/**
+ * URLs that give no PC a response now, with the PCs checking them: each PC's latest check, within the last
+ * OTEL.checkHours, got no status code. A URL that answered the latest check of at least one PC is not included.
+ */
+export function noResponseUrls(checks: CheckStat[]): Map<string, { hosts: Set<string>; lob: string }> {
+  // Per PC and URL: hours since the newest run and since the newest answer.
+  const pairs = new Map<string, { url: string; host: string; lob: string; ran: number; answered: number }>();
+  for (const c of checks) {
+    if (c.ranHoursAgo === null) continue;
+    const key = `${c.host}|${c.url}`;
+    const p = pairs.get(key) ?? { url: c.url, host: c.host, lob: c.lob, ran: Infinity, answered: Infinity };
+    p.ran = Math.min(p.ran, c.ranHoursAgo);
+    if (c.code > 0 && c.hoursAgo !== null) p.answered = Math.min(p.answered, c.hoursAgo);
+    pairs.set(key, p);
+  }
+  const out = new Map<string, { hosts: Set<string>; lob: string }>();
+  const answering = new Set<string>();
+  for (const p of pairs.values()) {
+    if (p.ran > OTEL.checkHours) continue;
+    if (p.answered <= p.ran) {
+      answering.add(p.url);
+      continue;
+    }
+    const cur = out.get(p.url);
+    if (cur) cur.hosts.add(p.host);
+    else out.set(p.url, { hosts: new Set([p.host]), lob: p.lob });
+  }
+  for (const url of answering) out.delete(url);
+  return out;
 }
 
 export function issuesOf(o: ClientOtel): Issue[] {
@@ -222,6 +261,23 @@ export function issuesOf(o: ClientOtel): Issue[] {
       detail: hostSet.size > 1 ? `${i.detail} · ${hostSet.size} hosts` : i.detail,
     });
 
+  // A site that doesn't respond has no status code, so it isn't covered by the failures above.
+  for (const [url, { hosts, lob }] of noResponseUrls(o.checks)) {
+    const probeHosts = [...hosts];
+    issues.push({
+      id: `noresponse:${url}`,
+      kind: "http",
+      severity: "warning",
+      active: true,
+      target: url,
+      host: probeHosts[0],
+      lob,
+      detail: probeHosts.length > 1 ? `No response · ${probeHosts.length} hosts` : "No response",
+      probes: probeHosts.length,
+      probeHosts,
+    });
+  }
+
   // Active before recovered, critical before warning.
   const rank = (i: Issue) => (i.active ? 0 : 2) + (i.severity === "critical" ? 0 : 1);
   return issues.sort((a, b) => rank(a) - rank(b) || a.target.localeCompare(b.target));
@@ -243,7 +299,10 @@ export interface ClientHealthSummary {
   warning: number;
   hosts: number;
   checks: number;
-  failedChecksPct: number;
+  /** Share of HTTP responses that were errors; null when nothing responded. */
+  failedChecksPct: number | null;
+  /** URLs that are checked but not responding now. They are not part of failedChecksPct. */
+  noResponse: number;
   avgMemPct: number | null;
   /** Most severe active issue. */
   worst?: Issue;
@@ -252,7 +311,7 @@ export interface ClientHealthSummary {
 /**
  * Traffic light:
  *  - red:   an active critical issue (HTTP check ≥ httpCriticalFrom or host memory ≥ memCritPct)
- *  - amber: an active warning (HTTP check ≥ httpFailFrom or host memory ≥ memWarnPct)
+ *  - amber: an active warning (HTTP check ≥ httpFailFrom, a URL with no response, or host memory ≥ memWarnPct)
  *  - green: nothing active
  *  - nodata: no OpenTelemetry metrics found for the client
  */
@@ -270,7 +329,8 @@ export function summarise(client: ClientConfig, o: ClientOtel | undefined): Clie
       warning: 0,
       hosts: 0,
       checks: 0,
-      failedChecksPct: 0,
+      failedChecksPct: null,
+      noResponse: 0,
       avgMemPct: null,
     };
   }
@@ -292,7 +352,8 @@ export function summarise(client: ClientConfig, o: ClientOtel | undefined): Clie
     warning,
     hosts: o.hosts.length,
     checks: new Set(o.checks.map((c) => c.url)).size,
-    failedChecksPct: allChecks ? (failedChecks / allChecks) * 100 : 0,
+    failedChecksPct: allChecks ? (failedChecks / allChecks) * 100 : null,
+    noResponse: noResponseUrls(o.checks).size,
     avgMemPct: o.hosts.length ? avg(o.hosts.map((h) => h.memAvg)) : null,
     worst: active[0],
   };
@@ -306,8 +367,9 @@ export function appRows(client: ClientConfig, raw: ClientRaw): AppHealthRow[] {
   const stats = statsFromRaw(raw, client.name);
   const byUrl = new Map<string, CheckStat[]>();
   for (const c of stats.checks) byUrl.set(c.url, [...(byUrl.get(c.url) ?? []), c]);
+  const silent = noResponseUrls(stats.checks);
   const now = currentChecks(stats.checks);
-  return [...byUrl.entries()].map(([url, cs]) => {
+  const rows = [...byUrl.entries()].map(([url, cs]) => {
     const total = sum(cs.map((c) => c.total));
     const failed = sum(cs.filter((c) => c.code >= OTEL.httpFailFrom).map((c) => c.total));
     const current = cs.filter((c) => now.has(c)).map((c) => c.code);
@@ -319,12 +381,19 @@ export function appRows(client: ClientConfig, raw: ClientRaw): AppHealthRow[] {
       failed,
       failurePct: total ? (failed / total) * 100 : 0,
       lastCode: current.length ? Math.max(...current) : null,
+      noResponse: silent.has(url),
     };
   });
+  // The table sorts by failure %; among equals, the sites that don't respond come first.
+  return rows.sort((a, b) => Number(b.noResponse) - Number(a.noResponse));
 }
 
-/** Availability % of each URL over time = share of check results that are below httpFailFrom. */
+/**
+ * Availability % of each URL over time = share of HTTP responses that are below httpFailFrom. Bins without
+ * any response have no value; a site that isn't responding now is marked instead.
+ */
 export function connectivity(raw: ClientRaw): { sites: SiteConnectivity[]; series: NamedSeries[] } {
+  const silent = new Set([...noResponseUrls(statsFromRaw(raw, "").checks).keys()].map(shortUrl));
   const byUrl = new Map<string, ClientRaw["checks"]>();
   for (const c of raw.checks) byUrl.set(c.url, [...(byUrl.get(c.url) ?? []), c]);
 
@@ -349,7 +418,8 @@ export function connectivity(raw: ClientRaw): { sites: SiteConnectivity[]; serie
     series,
     sites: series.map((s) => ({
       site: s.name,
-      availabilityPct: s.points.length ? avg(s.points.map((p) => p.value)) : 0,
+      availabilityPct: s.points.length ? avg(s.points.map((p) => p.value)) : null,
+      noResponse: silent.has(s.name),
     })),
   };
 }
@@ -401,10 +471,47 @@ const lastDataIndex = (points: RawPoint[]) => {
 };
 
 /**
+ * For one URL, 1 in the bins where no PC's latest check had been answered, 0 where one had, null when no PC had
+ * checked it within OTEL.checkHours. PCs check at different times, some only every few hours, so each PC's
+ * result holds until its next check, for up to OTEL.checkHours; its first result also counts for as long before.
+ */
+function silentPoints(rows: ClientRaw["checks"]): RawPoint[] {
+  const bins = rows[0]?.points ?? [];
+  const results = new Map<string, (boolean | undefined)[]>();
+  for (const c of rows) {
+    const seen = results.get(c.host) ?? [];
+    results.set(c.host, seen);
+    c.points.forEach((p, i) => {
+      if (p.value !== null) seen[i] = seen[i] === true || (c.code > 0 && p.value > 0);
+    });
+  }
+  const pcs = [...results.values()].flatMap((seen) => {
+    const at = seen.findIndex((x) => x !== undefined);
+    return at < 0 ? [] : [{ seen, answered: seen[at] === true, at }];
+  });
+  return bins.map((b, i) => {
+    let known = false;
+    let answered = false;
+    for (const pc of pcs) {
+      const result = pc.seen[i];
+      if (result !== undefined) {
+        pc.answered = result;
+        pc.at = i;
+      }
+      if (Math.abs(b.end.getTime() - bins[pc.at].end.getTime()) > OTEL.checkHours * 3_600_000) continue;
+      known = true;
+      answered = answered || pc.answered;
+    }
+    return { ...b, value: known ? (answered ? 0 : 1) : null };
+  });
+}
+
+/**
  * Incidents of one client (or of all clients) over the timeframe, from the OpenTelemetry series:
  * every stretch of a failing HTTP check (status >= httpFailFrom) or of a host at/over the memory
- * warning level. A host incident is active if it runs up to the host's newest data; an HTTP incident if it is
- * the latest one and a PC still gets that status code (see currentChecks). Otherwise it has recovered.
+ * warning level, or of a URL that answers no PC. A host incident is active if it runs up to the host's newest
+ * data; an HTTP incident if it is the latest one and a PC still gets that status code (see currentChecks); a
+ * no-response incident if the URL is still silent (see noResponseUrls). Otherwise it has recovered.
  * Critical (HTTP >= httpCriticalFrom, or memory >= memCritPct) is a P1, anything else a P2.
  * Returns tickets so the same time-to-fix and SLA maths as before applies.
  */
@@ -443,7 +550,8 @@ export function incidentsFromRaw(raw: ClientRaw): Ticket[] {
       return { ...p, value: p.value === null && o === null ? null : (p.value ?? 0) + (o ?? 0) };
     });
   }
-  const now = new Set([...currentChecks(statsFromRaw(raw, "").checks)].map((c) => `${c.url}|${c.code}`));
+  const { checks } = statsFromRaw(raw, "");
+  const now = new Set([...currentChecks(checks)].map((c) => `${c.url}|${c.code}`));
   for (const [key, g] of byUrlCode) {
     const runs = runsOf(g.points, (v) => v > 0);
     for (const r of runs) {
@@ -456,6 +564,27 @@ export function incidentsFromRaw(raw: ClientRaw): Ticket[] {
         start: g.points[r.from].start,
         end: active ? undefined : g.points[r.to].end,
         rootCause: [...g.hosts].join(", "),
+      });
+    }
+  }
+
+  // No response: the stretches in which no PC's latest check of a URL had been answered.
+  const silent = noResponseUrls(checks);
+  const byUrl = new Map<string, ClientRaw["checks"]>();
+  for (const c of raw.checks) byUrl.set(c.url, [...(byUrl.get(c.url) ?? []), c]);
+  for (const [url, rows] of byUrl) {
+    const points = silentPoints(rows);
+    const runs = runsOf(points, (v) => v > 0);
+    for (const r of runs) {
+      const active = silent.has(url) && r === runs[runs.length - 1];
+      found.push({
+        title: `No response · ${shortUrl(url)}`,
+        priority: "P2",
+        degradation: false,
+        status: active ? "ACTIVE" : "CLOSED",
+        start: points[r.from].start,
+        end: active ? undefined : points[r.to].end,
+        rootCause: [...new Set(rows.map((c) => c.host))].join(", "),
       });
     }
   }

@@ -45,17 +45,19 @@ timeseries mem = avg(${OTEL.memoryMetric}),
 | fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, memAvg, memMax, memLast`;
 
 /**
- * One row per (host, url, status code): checks over the window, split by client. `lastBin` is the newest of
- * `binCount` bins in which the status code occurred.
+ * One row per (host, url, status code): checks over the window, split by client. Of `binCount` bins, `lastBin` is
+ * the newest in which the status code occurred and `ranBin` the newest with any data: a check that gets no
+ * response still writes rows, with the value 0.
  */
 export const otelChecksQuery = (hours: number) => `
 timeseries checks = sum(${OTEL.httpMetric}),
   by:{${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}},
   filter: isNotNull(${OTEL.clientDim}),
   ${from(hours)}
-| fieldsAdd total = arraySum(checks), binCount = arraySize(checks), bins = if(checks[] > 0, iIndex())
-| fieldsAdd lastBin = arrayMax(bins)
-| fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}, total, lastBin, binCount`;
+| fieldsAdd total = arraySum(checks), binCount = arraySize(checks),
+            hits = if(checks[] > 0, iIndex()), runs = if(isNotNull(checks[]), iIndex())
+| fieldsAdd lastBin = arrayMax(hits), ranBin = arrayMax(runs)
+| fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}, total, lastBin, ranBin, binCount`;
 
 /* --------------------------------------- OpenTelemetry: one client (detail page) */
 

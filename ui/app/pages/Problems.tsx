@@ -217,8 +217,8 @@ export const Problems = () => {
             {single && (
               <Tile title="HTTP checks failing" tone="neutral" minHeight={120}>
                 <BigStat
-                  value={single.checks ? fmt.pct(single.failedChecksPct) : "–"}
-                  caption={`of check results in the last ${hours}h · ${single.checks} URLs`}
+                  value={single.failedChecksPct === null ? "–" : fmt.pct(single.failedChecksPct)}
+                  caption={`of HTTP responses in the last ${hours}h · ${single.checks} URLs${single.noResponse > 0 ? `, ${single.noResponse} not responding` : ""}`}
                 />
               </Tile>
             )}

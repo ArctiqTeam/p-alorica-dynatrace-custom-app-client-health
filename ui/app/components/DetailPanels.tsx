@@ -144,7 +144,7 @@ export const IssuesTable = ({
       fullHeight
       variant={{ rowDensity: "condensed" }}
     >
-      <DataTable.EmptyState>No issues: no failing HTTP checks and no host over the memory limit.</DataTable.EmptyState>
+      <DataTable.EmptyState>No issues: no failing or unanswered HTTP checks and no host over the memory limit.</DataTable.EmptyState>
     </DataTable>
   </div>
 );
@@ -195,35 +195,15 @@ const appColumns: DataTableColumnDef<AppRow>[] = [
       </Flex>
     ),
   },
-  { id: "hosts", header: "Probe hosts", accessor: "hosts", columnType: "number" },
-  { id: "checks", header: "Checks", accessor: "checks", columnType: "number" },
-  { id: "failed", header: "Failed checks", accessor: "failed", columnType: "number" },
-  {
-    id: "failurePct",
-    header: "Failure %",
-    accessor: "failurePct",
-    alignment: "right",
-    cell: ({ value }) => {
-      const v = Number(value);
-      return (
-        <Text
-          style={{
-            ...mono,
-            fontWeight: v >= 5 ? 600 : undefined,
-            color: v >= 5 ? Colors.Text.Critical.Default : v >= 1 ? Colors.Text.Warning.Default : undefined,
-          }}
-        >
-          {v.toFixed(2)}
-        </Text>
-      );
-    },
-  },
   {
     id: "lastCode",
     header: "Status now",
     accessor: "lastCode",
-    alignment: "right",
-    cell: ({ value }) => {
+    // Wide enough for "No response".
+    width: 110,
+    cell: ({ value, rowData }) => {
+      if (rowData.noResponse)
+        return <Text style={{ fontWeight: 600, color: Colors.Text.Warning.Default }}>No response</Text>;
       if (value == null) return <Text style={{ color: Colors.Text.Neutral.Subdued }}>No data</Text>;
       const v = Number(value);
       const failing = v >= OTEL.httpFailFrom;
@@ -240,6 +220,31 @@ const appColumns: DataTableColumnDef<AppRow>[] = [
           }}
         >
           HTTP {v}
+        </Text>
+      );
+    },
+  },
+  { id: "hosts", header: "Probe hosts", accessor: "hosts", columnType: "number" },
+  { id: "checks", header: "Checks", accessor: "checks", columnType: "number" },
+  { id: "failed", header: "Failed checks", accessor: "failed", columnType: "number" },
+  {
+    id: "failurePct",
+    header: "Failure %",
+    accessor: "failurePct",
+    alignment: "right",
+    cell: ({ value, rowData }) => {
+      // Without any response there is no failure rate; 0.00 would look healthy.
+      if (rowData.checks === 0) return <Text style={{ color: Colors.Text.Neutral.Subdued }}>–</Text>;
+      const v = Number(value);
+      return (
+        <Text
+          style={{
+            ...mono,
+            fontWeight: v >= 5 ? 600 : undefined,
+            color: v >= 5 ? Colors.Text.Critical.Default : v >= 1 ? Colors.Text.Warning.Default : undefined,
+          }}
+        >
+          {v.toFixed(2)}
         </Text>
       );
     },
@@ -291,10 +296,20 @@ export const ConnectivityPanel = ({
             <Chip
               key={s.site}
               size="condensed"
-              color={s.availabilityPct >= 99 ? "success" : s.availabilityPct >= 95 ? "warning" : "critical"}
+              color={
+                s.noResponse
+                  ? "warning"
+                  : s.availabilityPct === null
+                    ? "neutral"
+                    : s.availabilityPct >= 99
+                      ? "success"
+                      : s.availabilityPct >= 95
+                        ? "warning"
+                        : "critical"
+              }
             >
               <Chip.Key>{s.site}</Chip.Key>
-              {fmt.pct(s.availabilityPct)}
+              {s.noResponse ? "No response" : s.availabilityPct === null ? "No data" : fmt.pct(s.availabilityPct)}
             </Chip>
           ))}
         </Flex>

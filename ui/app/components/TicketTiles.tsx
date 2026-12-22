@@ -73,7 +73,7 @@ export const ClientHealthTile = ({ q, hours }: { q: Loadable<ClientHealthSummary
   const status = d?.status ?? "nodata";
   const tone = status === "green" ? "success" : status === "amber" ? "warning" : status === "red" ? "critical" : "neutral";
   const label = { green: "Healthy", amber: "At risk", red: "Critical", nodata: "No data" }[status];
-  const passing = d && d.checks > 0 ? 100 - d.failedChecksPct : null;
+  const passing = d && d.failedChecksPct !== null ? 100 - d.failedChecksPct : null;
   return (
     <Tile title="Client general health" tone={tone} isLoading={q.isLoading} error={q.error} minHeight={200}>
       {d && (
@@ -84,7 +84,7 @@ export const ClientHealthTile = ({ q, hours }: { q: Loadable<ClientHealthSummary
             caption={
               d.status === "nodata"
                 ? `no OpenTelemetry metrics for this client in the last ${hours}h`
-                : `HTTP checks passing · ${d.hosts} hosts${d.avgMemPct === null ? "" : ` · avg memory ${d.avgMemPct.toFixed(0)}%`}`
+                : `${passing === null ? "no HTTP responses" : "HTTP responses passing"}${d.noResponse > 0 ? ` · ${d.noResponse} of ${d.checks} URLs not responding` : ""} · ${d.hosts} hosts${d.avgMemPct === null ? "" : ` · avg memory ${d.avgMemPct.toFixed(0)}%`}`
             }
           />
           <Chip color={tone} variant="emphasized">

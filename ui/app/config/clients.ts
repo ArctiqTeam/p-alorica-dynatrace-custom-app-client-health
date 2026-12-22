@@ -53,6 +53,11 @@ export const OTEL = {
    */
   connectedHours: 2,
   knownPcHours: 24,
+  /**
+   * Whether a URL responds is judged by the checks of the last `checkHours`. Some PCs run them only about every
+   * 4 hours. After this long without a check, nobody knows whether the URL responds.
+   */
+  checkHours: 6,
   urlDim: "http.url",
   codeDim: "http.status_code",
   /** Host memory utilisation (%) from which a host counts as a warning / critical issue. */
