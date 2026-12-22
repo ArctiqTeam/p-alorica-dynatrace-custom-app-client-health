@@ -11,12 +11,14 @@ export const FilterSelect = ({
   options,
   onChange,
   width = 180,
+  disabled = false,
 }: {
   label: string;
   value: string;
   options: { value: string; label: string }[];
   onChange: (v: string) => void;
   width?: number;
+  disabled?: boolean;
 }) => {
   return (
     <Flex flexDirection="column" gap={2} style={{ width }}>
@@ -25,13 +27,15 @@ export const FilterSelect = ({
       </Text>
       <Select
         value={value}
+        disabled={disabled}
         onChange={(v) => {
           if (v != null) onChange(String(v));
         }}
         aria-label={label}
       >
         <Select.Filter />
-        <Select.Content>
+        {/* The list would be as narrow as the selected value, cutting off longer options. */}
+        <Select.Content width={`${width}px`}>
           {options.map((o) => (
             <Select.Option key={o.value} value={o.value}>
               {o.label}

@@ -15,6 +15,11 @@ A Dynatrace AppEngine app that shows each client's operational health, built fro
 
 The client, timeframe and filters are in the URL, so links can be shared.
 
+On the client details page, the line of business applies to the whole page except the service lines. The Prime PC and
+General PC filters apply only to application health, availability and the network path, so a healthy PC can't hide a
+client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has none. A PC is Prime
+when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General.
+
 ## Where the data comes from
 
 Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/config/clients.ts`.
@@ -45,7 +50,7 @@ An issue is *active* if it is still happening in the latest data bin; otherwise 
 affect the colour. Thresholds are in `OTEL`; the rules are in `summarise()` in `ui/app/data/otel.ts`.
 
 Clients are discovered from the `client` values in the data, so new clients appear without any change. A client
-named in `ui/app/config/clients.ts` also gets its full name (`displayName`), logo, LOB names and description. It is
+named in `ui/app/config/clients.ts` also gets its full name (`displayName`), logo and description. It is
 matched by the leading words of the value, so `TMO` and `TMO-Care` share a tile. `name` is the data key: leave it as is.
 Memory values up to 1.5 are treated as fractions (OpenTelemetry's 0–1) and shown as percentages.
 

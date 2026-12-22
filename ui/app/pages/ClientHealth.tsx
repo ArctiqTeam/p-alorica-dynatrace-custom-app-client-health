@@ -31,6 +31,7 @@ import {
   statsFromRaw,
   summarise,
 } from "../data/otel";
+import { ALL_GENERAL, ALL_PCS, ALL_PRIME, hostsOf, pcGroups, selectedPc, type Pc } from "../data/pcs";
 import { queryNames, usePortfolio } from "../data/portfolio";
 import { networkProblems } from "../data/serviceLines";
 import { computeTicketStats } from "../data/stats";
@@ -38,6 +39,18 @@ import { mapLoadable } from "../data/util";
 import { useClientRaw, useProblems } from "../data/useClientHealth";
 
 const unique = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
+
+const NO_PC = "none";
+
+/** Options of a PC dropdown: none, the whole group, then each PC. */
+const pcOptions = (kind: string, all: string, pcs: Pc[]) =>
+  pcs.length
+    ? [
+        { value: NO_PC, label: "None" },
+        { value: all, label: `All ${kind} PCs (${pcs.length})` },
+        ...pcs.map((p) => ({ value: p.host, label: p.connected ? p.host : `${p.host} · not reporting` })),
+      ]
+    : [{ value: NO_PC, label: `No ${kind} PCs` }];
 
 /** Resolves the client in the URL first, so its details are queried once, for the right client. */
 export const ClientHealth = () => {
@@ -89,22 +102,36 @@ const ClientDetails = ({
     [problems, names, client],
   );
   const lobOptions = useMemo(
-    () => ["All", ...unique([...client.lobs, ...(raw.data?.hosts ?? []).map((h) => h.lob)])],
-    [client, raw.data],
+    () => ["All", ...unique([...(raw.data?.hosts ?? []), ...(raw.data?.checks ?? [])].map((x) => x.lob))],
+    [raw.data],
   );
-  const hostOptions = useMemo(() => ["All", ...unique((raw.data?.hosts ?? []).map((h) => h.host))], [raw.data]);
   const lob = lobOptions.includes(params.get("lob") ?? "") ? (params.get("lob") as string) : "All";
-  const host = hostOptions.includes(params.get("host") ?? "") ? (params.get("host") as string) : "All";
 
-  // Filters are applied here, so changing them does not re-run any query.
-  const filtered = useMemo(() => mapLoadable(raw, (r) => filterRaw(r, lob, host)), [raw, lob, host]);
+  // Filters are applied here, so changing them does not re-run any query. The line of business applies to the
+  // whole page; the PC only to what one PC sees, so that a healthy PC can't make a client in trouble look fine.
+  const filtered = useMemo(() => mapLoadable(raw, (r) => filterRaw(r, lob)), [raw, lob]);
+  const groups = useMemo(() => pcGroups(filtered.data ?? { hosts: [], checks: [] }), [filtered.data]);
+  const pc = selectedPc(params.get("host"), params.get("path"), groups, names === null);
+  const pcHosts = useMemo(() => hostsOf(pc, groups), [pc, groups]);
+  const pcRaw = useMemo(() => mapLoadable(filtered, (r) => filterRaw(r, "All", pcHosts)), [filtered, pcHosts]);
+  const inGroup = (all: string, pcs: Pc[]) => (pc === all || pcs.some((p) => p.host === pc) ? pc : NO_PC);
+  const primeValue = inGroup(ALL_PRIME, groups.prime);
+  const generalValue = inGroup(ALL_GENERAL, groups.general);
+  const pcLabel =
+    pc === ALL_PCS
+      ? "all PCs"
+      : pc === ALL_PRIME
+        ? "all Prime PCs"
+        : pc === ALL_GENERAL
+          ? "all General PCs"
+          : `${pc} (${primeValue === pc ? "Prime" : "General"})`;
   const summary = useMemo(
     () => mapLoadable(filtered, (r) => summarise(client, statsFromRaw(r, client.name))),
     [filtered, client],
   );
   const issues = useMemo(() => mapLoadable(filtered, (r) => issuesOf(statsFromRaw(r, client.name))), [filtered, client]);
-  const apps = useMemo(() => mapLoadable(filtered, (r) => appRows(client, r)), [filtered, client]);
-  const links = useMemo(() => mapLoadable(filtered, connectivity), [filtered]);
+  const apps = useMemo(() => mapLoadable(pcRaw, (r) => appRows(client, r)), [pcRaw, client]);
+  const links = useMemo(() => mapLoadable(pcRaw, connectivity), [pcRaw]);
   const pcs = useMemo(() => mapLoadable(filtered, connectedPcs), [filtered]);
   const tickets = useMemo(
     () => mapLoadable(filtered, (r) => computeTicketStats(incidentsFromRaw(r), hours)),
@@ -113,16 +140,19 @@ const ClientDetails = ({
 
   // Source PCs left by the filters, for the traceroutes (which carry a PC but no LOB).
   const hosts = useMemo(() => {
-    if (lob === "All" && host === "All") return undefined;
-    const r = filtered.data;
+    if (lob === "All" && !pcHosts) return undefined;
+    const r = pcRaw.data;
     return new Set([...(r?.hosts ?? []), ...(r?.checks ?? [])].map((x) => x.host));
-  }, [filtered.data, lob, host]);
+  }, [pcRaw.data, lob, pcHosts]);
 
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) next.set(k, v);
     setParams(next, { replace: true });
   };
+
+  // Choosing a Prime PC clears the General one and the reverse: both dropdowns set the same parameter.
+  const choosePc = (v: string) => update({ host: v === NO_PC ? ALL_PCS : v, path: "" });
 
   return (
     <Flex flexDirection="column" gap={16} padding={16}>
@@ -144,7 +174,7 @@ const ClientDetails = ({
               width={200}
               options={clients.map((c) => ({ value: c.id, label: clientLabel(c) }))}
               // Reset dependent filters when the customer changes.
-              onChange={(v) => update({ client: v, lob: "All", host: "All", path: "" })}
+              onChange={(v) => update({ client: v, lob: "All", host: "", path: "" })}
             />
             <FilterSelect
               label="Timeframe"
@@ -178,18 +208,29 @@ const ClientDetails = ({
         <FilterSelect
           label="Client / LOB"
           value={lob}
+          width={280}
           options={lobOptions.map((x) => ({ value: x, label: x }))}
-          onChange={(v) => update({ lob: v })}
+          onChange={(v) => update({ lob: v, host: "", path: "" })}
         />
         <FilterSelect
-          label="Endpoint / PC"
-          value={host}
+          label="Prime PC"
+          value={primeValue}
           width={240}
-          options={hostOptions.map((x) => ({ value: x, label: x }))}
-          onChange={(v) => update({ host: v })}
+          disabled={groups.prime.length === 0}
+          options={pcOptions("Prime", ALL_PRIME, groups.prime)}
+          onChange={choosePc}
+        />
+        <FilterSelect
+          label="General PC"
+          value={generalValue}
+          width={240}
+          disabled={groups.general.length === 0}
+          options={pcOptions("General", ALL_GENERAL, groups.general)}
+          onChange={choosePc}
         />
         <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-          Every section uses the OpenTelemetry data of the selected client (the `client` column), and the filters apply to all of them except the service lines.
+          Application health, availability and network path show {pcLabel}. Health, incidents, issues and connected
+          PCs cover {lob === "All" ? "the whole client" : lob}.
         </Text>
       </Flex>
 

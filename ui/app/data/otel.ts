@@ -92,9 +92,10 @@ export function rawFromRecords(hostRows: Rec[], checkRows: Rec[]): ClientRaw {
 
 /* --------------------------------------------------------------------- filters */
 
-export function filterRaw(raw: ClientRaw, lob: string, host: string): ClientRaw {
+/** One line of business ("All" = every one) and, optionally, only some PCs. */
+export function filterRaw(raw: ClientRaw, lob: string, hosts?: Set<string>): ClientRaw {
   const keep = (x: { lob: string; host: string }) =>
-    (lob === "All" || x.lob === lob) && (host === "All" || x.host === host);
+    (lob === "All" || x.lob === lob) && (!hosts || hosts.has(x.host));
   return { hosts: raw.hosts.filter(keep), checks: raw.checks.filter(keep) };
 }
 
