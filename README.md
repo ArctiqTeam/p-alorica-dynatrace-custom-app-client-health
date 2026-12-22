@@ -22,7 +22,8 @@ none. A PC is Prime when its line of business ends in `_Prime` (`OTEL.primeLob`)
 
 A PC's site is the code its name starts with, such as `GDL02` (`OTEL.siteCode`); PCs without one are listed under
 "Other". A site's region comes from the names and `Site` tags of the network devices there, such as `APAC-CUB02`
-(`OTEL.regions`). PCs at sites without network devices, such as the `WAH` ones, are listed under "Unknown".
+(`OTEL.regions`). Sites without network devices, such as the `WAH` ones, get theirs from `OTEL.siteRegions`. PCs at
+any other site are listed under "Unknown".
 
 A PC is connected if it reported in the last 2 hours (`OTEL.connectedHours`), out of the PCs seen in the last 24 hours
 (`OTEL.knownPcHours`). This does not change with the selected timeframe. PCs report about once an hour, so one that

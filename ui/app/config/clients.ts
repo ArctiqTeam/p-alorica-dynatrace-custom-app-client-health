@@ -48,6 +48,17 @@ export const OTEL = {
   siteCode: /^[a-z]{3}\d{2}(?=[a-z0-9])/i,
   /** Regions that network device names and `Site` tags start with, e.g. "APAC-CUB02". */
   regions: ["APAC", "EMEA", "LATAM", "NA"],
+  /** Regions of sites without network devices in Dynatrace. A region found there takes precedence. */
+  siteRegions: {
+    WAH01: "NA",
+    WAH02: "APAC",
+    WAH03: "EMEA",
+    WAH04: "LATAM",
+    ALP01: "APAC",
+    CUT01: "NA",
+    KNG04: "LATAM",
+    MXC02: "LATAM",
+  } as Partial<Record<string, string>>,
   memoryMetric: "system.memory.utilization",
   httpMetric: "httpcheck.status",
   /**
