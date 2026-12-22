@@ -279,6 +279,30 @@ const CONFIGURED_CLIENTS: ClientConfig[] = [
     applications: [],
     logo: "./assets/logos/usb.svg",
   },
+  {
+    id: "aly",
+    name: "ALY",
+    displayName: "Ally Bank",
+    description: "Ally Bank DCC",
+    aliases: ["Ally", "Ally Bank DCC"],
+    applications: GENERIC_APPS,
+  },
+  {
+    id: "bcb",
+    name: "BCB",
+    displayName: "Blue Cross Blue Shield",
+    description: "Blue Cross Blue Shield of Michigan",
+    aliases: ["BCBS", "BCBSM", "Blue Cross Blue Shield of Michigan"],
+    applications: GENERIC_APPS,
+  },
+  {
+    id: "jpm",
+    name: "JPM",
+    displayName: "JPMorgan Chase",
+    description: "JPMorgan Chase",
+    aliases: ["JP Morgan", "JPMorgan", "JPMC", "JP Morgan Chase", "Chase"],
+    applications: GENERIC_APPS,
+  },
 ];
 
 export const slug = (name: string) =>
