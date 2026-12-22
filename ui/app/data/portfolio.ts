@@ -40,7 +40,7 @@ export function usePortfolio(hours: number): Loadable<PortfolioEntry[]> {
         // Several `client` values can belong to one client (e.g. "TMO" and "TMO-Care"): they share a tile.
         const byId = new Map<string, { client: ClientConfig; parts: ClientOtel[] }>();
         for (const cfg of REAL_CLIENTS) byId.set(cfg.id, { client: cfg, parts: [] });
-        for (const o of groupByClient(h, c)) {
+        for (const o of groupByClient(h, c, hours)) {
           const client = findClient(o.name) ?? makeClient(o.name);
           const cur = byId.get(client.id) ?? { client, parts: [] };
           cur.parts.push(o);
@@ -55,6 +55,6 @@ export function usePortfolio(hours: number): Loadable<PortfolioEntry[]> {
           })
           .sort(bySeverity);
       }),
-    [hostsQ, checksQ],
+    [hostsQ, checksQ, hours],
   );
 }

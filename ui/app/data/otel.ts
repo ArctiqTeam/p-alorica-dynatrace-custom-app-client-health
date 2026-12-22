@@ -33,7 +33,7 @@ const present = (points: RawPoint[]) => points.flatMap((p) => (p.value === null 
 /* ---------------------------------------------------------------- parsing (live) */
 
 /** Per-client scalars from the two portfolio queries (one row per host / per check series). */
-export function groupByClient(hostRows: Rec[], checkRows: Rec[]): ClientOtel[] {
+export function groupByClient(hostRows: Rec[], checkRows: Rec[], hours: number): ClientOtel[] {
   const map = new Map<string, ClientOtel>();
   const get = (name: string) => {
     let o = map.get(name);
@@ -58,13 +58,15 @@ export function groupByClient(hostRows: Rec[], checkRows: Rec[]): ClientOtel[] {
   for (const r of checkRows) {
     const name = str(r[OTEL.clientDim]);
     if (!name) continue;
+    const lastBin = numOrNull(r.lastBin);
+    const bins = num(r.binCount);
     get(name).checks.push({
       host: str(r[OTEL.hostDim]),
       lob: str(r[OTEL.lobDim]),
       url: str(r[OTEL.urlDim]),
       code: num(r[OTEL.codeDim]),
       total: num(r.total),
-      last: num(r.last),
+      hoursAgo: lastBin === null || !bins ? null : ((bins - 1 - lastBin) / bins) * hours,
     });
   }
   return [...map.values()];
@@ -135,10 +137,34 @@ export function statsFromRaw(raw: ClientRaw, name: string): ClientOtel {
     return [{ host: h.host, lob: h.lob, memAvg: avg(v), memMax: Math.max(...v), memLast: v[v.length - 1] }];
   });
   const checks: CheckStat[] = raw.checks.map((c) => {
-    const v = present(c.points);
-    return { host: c.host, lob: c.lob, url: c.url, code: c.code, total: sum(v), last: v.length ? v[v.length - 1] : 0 };
+    const hit = c.points.reduce<RawPoint | undefined>((m, p) => ((p.value ?? 0) > 0 ? p : m), undefined);
+    const end = c.points[c.points.length - 1]?.end.getTime();
+    return {
+      host: c.host,
+      lob: c.lob,
+      url: c.url,
+      code: c.code,
+      total: sum(present(c.points)),
+      hoursAgo: hit ? (end - hit.end.getTime()) / 3_600_000 : null,
+    };
   });
   return { name, hosts, checks };
+}
+
+/**
+ * The checks that show how things are now: the status code each PC got the last time each URL answered it.
+ * A status code only has data when it occurs, so an old failure has to be compared with the PC's newer answers.
+ * If a PC got several codes in its newest bin they all count. PCs silent for OTEL.knownPcHours don't.
+ */
+export function currentChecks(checks: CheckStat[]): Set<CheckStat> {
+  const key = (c: CheckStat) => `${c.host}|${c.url}`;
+  const newest = new Map<string, number>();
+  for (const c of checks) {
+    if (c.hoursAgo !== null) newest.set(key(c), Math.min(newest.get(key(c)) ?? Infinity, c.hoursAgo));
+  }
+  return new Set(
+    checks.filter((c) => c.hoursAgo !== null && c.hoursAgo <= OTEL.knownPcHours && c.hoursAgo === newest.get(key(c))),
+  );
 }
 
 export function issuesOf(o: ClientOtel): Issue[] {
@@ -165,6 +191,7 @@ export function issuesOf(o: ClientOtel): Issue[] {
 
   // One issue per URL + status code: the same failure seen from many probe hosts is one problem.
   const http = new Map<string, Issue & { hostSet: Set<string> }>();
+  const now = currentChecks(o.checks);
   for (const c of o.checks) {
     if (c.code < OTEL.httpFailFrom || c.total <= 0) continue;
     const id = `http:${c.url}:${c.code}`;
@@ -172,14 +199,14 @@ export function issuesOf(o: ClientOtel): Issue[] {
     if (cur) {
       cur.probes += 1;
       cur.hostSet.add(c.host);
-      cur.active = cur.active || c.last > 0;
+      cur.active = cur.active || now.has(c);
       continue;
     }
     http.set(id, {
       id,
       kind: "http",
       severity: c.code >= OTEL.httpCriticalFrom ? "critical" : "warning",
-      active: c.last > 0,
+      active: now.has(c),
       target: c.url,
       host: c.host,
       lob: c.lob,
@@ -279,10 +306,11 @@ export function appRows(client: ClientConfig, raw: ClientRaw): AppHealthRow[] {
   const stats = statsFromRaw(raw, client.name);
   const byUrl = new Map<string, CheckStat[]>();
   for (const c of stats.checks) byUrl.set(c.url, [...(byUrl.get(c.url) ?? []), c]);
+  const now = currentChecks(stats.checks);
   return [...byUrl.entries()].map(([url, cs]) => {
     const total = sum(cs.map((c) => c.total));
     const failed = sum(cs.filter((c) => c.code >= OTEL.httpFailFrom).map((c) => c.total));
-    const current = cs.filter((c) => c.last > 0).map((c) => c.code);
+    const current = cs.filter((c) => now.has(c)).map((c) => c.code);
     return {
       url,
       kind: client.applications.find((a) => url.includes(a.host))?.kind ?? "application",
@@ -375,7 +403,8 @@ const lastDataIndex = (points: RawPoint[]) => {
 /**
  * Incidents of one client (or of all clients) over the timeframe, from the OpenTelemetry series:
  * every stretch of a failing HTTP check (status >= httpFailFrom) or of a host at/over the memory
- * warning level. An incident is active if it runs up to the newest data, otherwise recovered.
+ * warning level. A host incident is active if it runs up to the host's newest data; an HTTP incident if it is
+ * the latest one and a PC still gets that status code (see currentChecks). Otherwise it has recovered.
  * Critical (HTTP >= httpCriticalFrom, or memory >= memCritPct) is a P1, anything else a P2.
  * Returns tickets so the same time-to-fix and SLA maths as before applies.
  */
@@ -414,10 +443,11 @@ export function incidentsFromRaw(raw: ClientRaw): Ticket[] {
       return { ...p, value: p.value === null && o === null ? null : (p.value ?? 0) + (o ?? 0) };
     });
   }
-  for (const g of byUrlCode.values()) {
-    const end = lastDataIndex(g.points);
-    for (const r of runsOf(g.points, (v) => v > 0)) {
-      const active = r.to >= end;
+  const now = new Set([...currentChecks(statsFromRaw(raw, "").checks)].map((c) => `${c.url}|${c.code}`));
+  for (const [key, g] of byUrlCode) {
+    const runs = runsOf(g.points, (v) => v > 0);
+    for (const r of runs) {
+      const active = now.has(key) && r === runs[runs.length - 1];
       found.push({
         title: `HTTP ${g.code} · ${shortUrl(g.url)}`,
         priority: g.code >= OTEL.httpCriticalFrom ? "P1" : "P2",

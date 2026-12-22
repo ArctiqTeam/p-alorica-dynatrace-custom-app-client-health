@@ -105,8 +105,8 @@ export interface CheckStat {
   code: number;
   /** Sum of httpcheck.status over the window. */
   total: number;
-  /** Value in the latest bin: > 0 means this status code is happening now. */
-  last: number;
+  /** Hours since this PC last got this status code from the URL; null = never in the window. */
+  hoursAgo: number | null;
 }
 
 /** Scalar OpenTelemetry stats of one client (what the honeycomb needs). */

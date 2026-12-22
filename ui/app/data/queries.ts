@@ -44,14 +44,18 @@ timeseries mem = avg(${OTEL.memoryMetric}),
 | fieldsAdd memAvg = arrayAvg(mem), memMax = arrayMax(mem), memLast = arrayLast(mem)
 | fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, memAvg, memMax, memLast`;
 
-/** One row per (host, url, status code): checks over the window, split by client. */
+/**
+ * One row per (host, url, status code): checks over the window, split by client. `lastBin` is the newest of
+ * `binCount` bins in which the status code occurred.
+ */
 export const otelChecksQuery = (hours: number) => `
 timeseries checks = sum(${OTEL.httpMetric}),
   by:{${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}},
   filter: isNotNull(${OTEL.clientDim}),
   ${from(hours)}
-| fieldsAdd total = arraySum(checks), last = arrayLast(checks)
-| fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}, total, last`;
+| fieldsAdd total = arraySum(checks), binCount = arraySize(checks), bins = if(checks[] > 0, iIndex())
+| fieldsAdd lastBin = arrayMax(bins)
+| fields ${OTEL.clientDim}, ${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}, total, lastBin, binCount`;
 
 /* --------------------------------------- OpenTelemetry: one client (detail page) */
 
