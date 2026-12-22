@@ -50,8 +50,9 @@ in `SERVICE_LINES`: each needs its own count and problem list before it is marke
 - **Green**: nothing active
 - **Grey (No data)**: a configured client with no OpenTelemetry metrics in the timeframe
 
-An issue is *active* if it is still happening in the latest data bin; otherwise it shows as *recovered* and does not
-affect the colour. Thresholds are in `OTEL`; the rules are in `summarise()` in `ui/app/data/otel.ts`.
+A failing HTTP check is *active* while at least one PC got that error the last time the URL answered it (within the
+last 24 hours). High memory is active if it is in the host's latest data. Otherwise the issue shows as *recovered* and
+does not affect the colour. Thresholds are in `OTEL`; the rules are in `summarise()` in `ui/app/data/otel.ts`.
 
 Clients are discovered from the `client` values in the data, so new clients appear without any change. A client
 named in `ui/app/config/clients.ts` also gets its full name (`displayName`), logo and description. It is
