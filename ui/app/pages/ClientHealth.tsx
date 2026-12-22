@@ -110,7 +110,7 @@ const ClientDetails = ({
   // Filters are applied here, so changing them does not re-run any query. The line of business applies to the
   // whole page; the PC only to what one PC sees, so that a healthy PC can't make a client in trouble look fine.
   const filtered = useMemo(() => mapLoadable(raw, (r) => filterRaw(r, lob)), [raw, lob]);
-  const groups = useMemo(() => pcGroups(filtered.data ?? { hosts: [], checks: [] }), [filtered.data]);
+  const groups = useMemo(() => pcGroups(filtered.data ?? { hosts: [], checks: [], seen: [] }), [filtered.data]);
   const pc = selectedPc(params.get("host"), params.get("path"), groups, names === null);
   const pcHosts = useMemo(() => hostsOf(pc, groups), [pc, groups]);
   const pcRaw = useMemo(() => mapLoadable(filtered, (r) => filterRaw(r, "All", pcHosts)), [filtered, pcHosts]);

@@ -3,12 +3,11 @@
  * A PC is Prime when its line of business ends in "_Prime" (OTEL.primeLob); every other PC is General.
  */
 import { OTEL } from "../config/clients";
-import { connectedPcs } from "./otel";
 import type { ClientRaw } from "./types";
 
 export interface Pc {
   host: string;
-  /** Sent data in the latest bins. */
+  /** Reported in the last OTEL.connectedHours. */
   connected: boolean;
 }
 
@@ -25,15 +24,14 @@ export const ALL_GENERAL = "general";
 export const isPrimeLob = (lob: string) => OTEL.primeLob.test(lob);
 
 export function pcGroups(raw: ClientRaw): PcGroups {
-  const offline = new Set(connectedPcs(raw).offline.map((o) => o.host));
-  const reporting = new Set(raw.hosts.map((h) => h.host));
+  const connected = new Set(raw.seen.filter((p) => p.connected).map((p) => p.host));
   const prime = new Map<string, boolean>();
   for (const x of [...raw.hosts, ...raw.checks]) {
     if (x.host) prime.set(x.host, (prime.get(x.host) ?? false) || isPrimeLob(x.lob));
   }
   const groups: PcGroups = { prime: [], general: [] };
   for (const [host, isPrime] of [...prime].sort(([a], [b]) => a.localeCompare(b))) {
-    groups[isPrime ? "prime" : "general"].push({ host, connected: reporting.has(host) && !offline.has(host) });
+    groups[isPrime ? "prime" : "general"].push({ host, connected: connected.has(host) });
   }
   return groups;
 }
