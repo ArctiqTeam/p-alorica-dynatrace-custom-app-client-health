@@ -15,10 +15,11 @@ A Dynatrace AppEngine app that shows each client's operational health, built fro
 
 The client, timeframe and filters are in the URL, so links can be shared.
 
-On the client details page, the line of business applies to the whole page except the service lines. The Prime PC and
-General PC filters apply only to application health, availability and the network path, so a healthy PC can't hide a
-client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has none. A PC is Prime
-when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General.
+On the client details page, the line of business and the site apply to the whole page except the service lines. The
+Prime PC and General PC filters apply only to application health, availability and the network path, so a healthy PC
+can't hide a client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has none.
+A PC is Prime when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General. A PC's site is
+the code its name starts with, such as `GDL02` (`OTEL.siteCode`); PCs without one are listed under "Other".
 
 A PC is connected if it reported in the last 2 hours (`OTEL.connectedHours`), out of the PCs seen in the last 24 hours
 (`OTEL.knownPcHours`). This does not change with the selected timeframe. PCs report about once an hour, so one that
