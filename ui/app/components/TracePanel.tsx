@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Flex, Grid, Surface } from "@dynatrace/strato-components/layouts";
-import { Heading, Text } from "@dynatrace/strato-components/typography";
+import { Heading, Strong, Text } from "@dynatrace/strato-components/typography";
 import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { DataTable, type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import Colors from "@dynatrace/strato-design-tokens/colors";
@@ -8,6 +8,7 @@ import { TRACE } from "../config/clients";
 import { FilterSelect } from "./FilterSelect";
 import { HopPath } from "./HopPath";
 import { BigStat, Tile } from "./Tile";
+import { useAddresses } from "../data/addresses";
 import { useTrace, type Hop } from "../data/trace";
 import type { HealthStatus } from "../data/types";
 
@@ -63,6 +64,7 @@ export const TracePanel = ({
   onPathChange: (id: string) => void;
 }) => {
   const trace = useTrace(names, hours);
+  const addresses = useAddresses(names, hours);
   const paths = useMemo(
     () => (trace.data?.paths ?? []).filter((p) => !hosts || hosts.has(p.source)),
     [trace.data, hosts],
@@ -75,6 +77,7 @@ export const TracePanel = ({
   const destination = wanted !== undefined && destinations.includes(wanted) ? wanted : destinations[0];
   const choices = paths.filter((p) => p.destination === destination);
   const path = choices.find((p) => p.id === pathId) ?? choices[0];
+  const target = path && addresses.find(path.destination, path.source);
 
   return (
     <Surface padding={16}>
@@ -92,8 +95,8 @@ export const TracePanel = ({
             <FilterSelect
               label="Destination"
               value={destination ?? ""}
-              width={280}
-              options={destinations.map((d) => ({ value: d, label: d || "Unknown destination" }))}
+              width={360}
+              options={destinations.map((d) => ({ value: d, label: addresses.label(d) || "Unknown destination" }))}
               onChange={(d) => {
                 setPicked(d);
                 // Keep the same PC when it also traces the new destination.
@@ -127,6 +130,15 @@ export const TracePanel = ({
           </Text>
         ) : (
           <>
+            <Flex gap={24} flexWrap="wrap">
+              <Text>
+                Website: <Strong>{target?.name ?? "name not known"}</Strong>
+              </Text>
+              <Text>
+                IP address: <Strong>{target?.ip ?? "not known"}</Strong>
+              </Text>
+            </Flex>
+
             <Grid gridTemplateColumns="repeat(auto-fit, minmax(190px, 1fr))" gap={12}>
               <Tile title="Hops" tone="neutral" minHeight={100}>
                 <BigStat value={path.hops.length} caption={path.silent ? `${path.silent} did not answer` : "all answered"} />

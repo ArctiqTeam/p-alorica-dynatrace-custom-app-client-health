@@ -37,7 +37,7 @@ Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/c
 | --- | --- | --- |
 | `system.memory.utilization` | `client`, `lob`, `host.name` | Host memory issues, hosts reporting |
 | `httpcheck.status` | `client`, `lob`, `host.name`, `http.url`, `http.status_code` | Failing HTTP checks, availability |
-| `ping.loss.ratio`, `ping.rtt.avg` | `client`, `host.name`, `net.peer.name` | Ping results of the last 2 hours (`PING.hours`); they do not affect health |
+| `ping.loss.ratio`, `ping.rtt.avg` | `client`, `host.name`, `net.peer.name`, `net.peer.ip` | Ping results of the last 2 hours (`PING.hours`); they do not affect health. Also the name and IP address of each trace route's destination; names of IPs that no ping names are in `KNOWN_NAMES` |
 | `traceroute.hop.latency` | `client`, `host.name`, `server.address`, `traceroute.trigger`, `traceroute.hop.index`, `traceroute.hop.address` | Trace routes |
 
 The region of each site comes from the network device entities (`dt.entity.network:device`).

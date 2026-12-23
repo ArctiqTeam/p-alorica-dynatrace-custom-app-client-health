@@ -46,15 +46,24 @@ export function pingsFromRecords(records: Rec[]): PingResult[] {
 const average = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const SEVERITY: Record<HealthStatus, number> = { red: 0, amber: 1, green: 2, nodata: 3 };
 
-/** One row per destination and site, worst first. Red = no PC there gets an answer. */
-export function pingRows(results: PingResult[], hosts?: Set<string>): PingRow[] {
-  const groups = new Map<string, PingResult[]>();
+/**
+ * One row per destination and site, worst first. Red = no PC there gets an answer. `labelOf` names a destination;
+ * tests of the same one by name and by IP share a row.
+ */
+export function pingRows(results: PingResult[], hosts?: Set<string>, labelOf = (destination: string) => destination): PingRow[] {
+  const groups = new Map<string, Map<string, PingResult>>();
   for (const r of results) {
     if (hosts && !hosts.has(r.host)) continue;
-    const key = `${r.destination}|${siteOf(r.host)}`;
-    groups.set(key, [...(groups.get(key) ?? []), r]);
+    const destination = labelOf(r.destination);
+    const key = `${destination}|${siteOf(r.host)}`;
+    const byHost = groups.get(key) ?? new Map<string, PingResult>();
+    // A PC that pings it both ways counts once, with its worse result.
+    const known = byHost.get(r.host);
+    if (!known || r.loss > known.loss) byHost.set(r.host, { ...r, destination });
+    groups.set(key, byHost);
   }
-  const rows = [...groups].map(([id, rs]): PingRow => {
+  const rows = [...groups].map(([id, byHost]): PingRow => {
+    const rs = [...byHost.values()];
     const site = siteOf(rs[0].host);
     const down = rs.filter((r) => r.loss >= 100).map((r) => r.host).sort();
     const lossy = rs.filter((r) => r.loss > 0 && r.loss < 100).length;
