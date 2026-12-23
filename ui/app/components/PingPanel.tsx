@@ -5,6 +5,7 @@ import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { DataTable, type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import { PING } from "../config/clients";
+import { useAddresses } from "../data/addresses";
 import { pingRows, usePings, type PingRow } from "../data/ping";
 import type { HealthStatus } from "../data/types";
 
@@ -28,7 +29,7 @@ const columns: DataTableColumnDef<PingRow>[] = [
       </Chip>
     ),
   },
-  { id: "dest", header: "Destination", accessor: (r: PingRow) => r.destination || "Unknown destination", width: 260 },
+  { id: "dest", header: "Destination", accessor: (r: PingRow) => r.destination || "Unknown destination", width: 340 },
   { id: "site", header: "Site", accessor: (r: PingRow) => r.site, width: 90 },
   { id: "pcs", header: "PCs", accessor: (r: PingRow) => r.pcs, width: 80 },
   { id: "down", header: "No answer", accessor: (r: PingRow) => r.down.length, width: 110 },
@@ -41,16 +42,23 @@ const columns: DataTableColumnDef<PingRow>[] = [
 export const PingPanel = ({
   names,
   label,
+  hours,
   hosts,
 }: {
   /** The client's `client` values in the data. */
   names: string[];
   label: string;
+  /** The page's timeframe; only used to look up destination names. */
+  hours: number;
   /** PCs left by the page's filters; undefined = no filter. */
   hosts?: Set<string>;
 }) => {
   const pings = usePings(names);
-  const rows = useMemo(() => pingRows(pings.data ?? [], hosts), [pings.data, hosts]);
+  const addresses = useAddresses(names, hours);
+  const rows = useMemo(
+    () => pingRows(pings.data ?? [], hosts, (d) => addresses.label(d)),
+    [pings.data, hosts, addresses],
+  );
 
   return (
     <Surface padding={16}>

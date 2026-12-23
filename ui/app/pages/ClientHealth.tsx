@@ -295,7 +295,7 @@ const ClientDetails = ({
         <ConnectedPcsPanel q={pcs} />
       </Grid>
 
-      {names && <PingPanel names={names} label={label} hosts={hosts} />}
+      {names && <PingPanel names={names} label={label} hours={hours} hosts={hosts} />}
 
       {names ? (
         <TracePanel

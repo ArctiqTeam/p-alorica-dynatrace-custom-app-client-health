@@ -109,8 +109,16 @@ export const PING = {
   rttMetric: "ping.rtt.avg",
   sourceDim: "host.name",
   destDim: "net.peer.name",
+  destIpDim: "net.peer.ip",
   /** Only results of the last `hours` count, so that they show the situation now. */
   hours: 2,
+};
+
+/** Names of IP addresses that tests use directly. Other names come from pings that have both. */
+export const KNOWN_NAMES: Partial<Record<string, string>> = {
+  "51.8.41.220": "softphone.alorica.com",
+  "208.54.159.119": "magentaportal01.euv04.t-mobile.com",
+  "208.54.120.151": "magentaportal02.euv04.t-mobile.com",
 };
 
 /**

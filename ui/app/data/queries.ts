@@ -117,6 +117,16 @@ timeseries {l = avg(${PING.lossMetric}), r = avg(${PING.rttMetric})}, union: tru
 | fieldsAdd loss = arrayLast(arrayRemoveNulls(l)), rtt = arrayLast(arrayRemoveNulls(r))
 | fields ${PING.sourceDim}, ${PING.destDim}, loss, rtt`;
 
+/** The IP address behind each destination, per PC. `seen` is the newest time bin with data. */
+export const addressQuery = (names: string[], hours: number) => `
+timeseries l = avg(${PING.lossMetric}),
+  by:{${PING.sourceDim}, ${PING.destDim}, ${PING.destIpDim}},
+  filter: ${clientFilter(names)},
+  ${from(hours)}
+| fieldsAdd bins = if(isNotNull(l[]), iIndex())
+| fieldsAdd seen = arrayMax(bins)
+| fields ${PING.sourceDim}, ${PING.destDim}, ${PING.destIpDim}, seen`;
+
 /* ------------------------------------------------------------------ Traceroute */
 
 /**
