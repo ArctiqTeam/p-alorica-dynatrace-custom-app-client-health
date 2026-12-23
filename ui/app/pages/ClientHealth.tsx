@@ -13,6 +13,7 @@ import {
   IssuesPanel,
 } from "../components/DetailPanels";
 import { ServiceLineTiles } from "../components/ServiceLineTiles";
+import { PingHistoryPanel } from "../components/PingHistoryPanel";
 import { PingPanel } from "../components/PingPanel";
 import { TracePanel } from "../components/TracePanel";
 import {
@@ -32,8 +33,9 @@ import {
   statsFromRaw,
   summarise,
 } from "../data/otel";
-import { ALL_GENERAL, ALL_PCS, ALL_PRIME, hostsOf, pcGroups, selectedPc, type Pc } from "../data/pcs";
+import { ALL_GENERAL, ALL_PCS, ALL_PRIME, hostsOf, isPrimeLob, pcGroups, selectedPc, type Pc } from "../data/pcs";
 import { queryNames, usePortfolio } from "../data/portfolio";
+import type { PingScope } from "../data/queries";
 import { networkProblems } from "../data/serviceLines";
 import { computeTicketStats } from "../data/stats";
 import { ALL, OTHER, countPcs, filterPcs, regionOf, siteOf, type PcCount } from "../data/sites";
@@ -175,6 +177,21 @@ const ClientDetails = ({
     return new Set([...(r?.hosts ?? []), ...(r?.checks ?? [])].map((x) => x.host));
   }, [pcRaw.data, lob, region, site, pcHosts]);
 
+  // The same filters for the ping history, which is added up per site before it reaches the app.
+  const pingScope = useMemo((): PingScope => {
+    const prime = lobOptions.filter((l) => l !== "All" && isPrimeLob(l));
+    const isGroup = pc === ALL_PCS || pc === ALL_PRIME || pc === ALL_GENERAL;
+    return {
+      lob: lob === "All" ? undefined : lob,
+      host: isGroup ? undefined : pc,
+      lobs: isGroup && pc !== ALL_PCS ? { values: prime, exclude: pc === ALL_GENERAL } : undefined,
+    };
+  }, [lobOptions, lob, pc]);
+  const keepPc = useCallback(
+    (host: string) => (region === ALL || regionOfPc(host) === region) && (site === ALL || siteOf(host) === site),
+    [region, regionOfPc, site],
+  );
+
   const update = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) next.set(k, v);
@@ -296,6 +313,10 @@ const ClientDetails = ({
       </Grid>
 
       {names && <PingPanel names={names} label={label} hours={hours} hosts={hosts} />}
+
+      {names && !raw.isLoading && !waiting && (
+        <PingHistoryPanel names={names} label={label} hours={hours} scope={pingScope} keepPc={keepPc} />
+      )}
 
       {names ? (
         <TracePanel

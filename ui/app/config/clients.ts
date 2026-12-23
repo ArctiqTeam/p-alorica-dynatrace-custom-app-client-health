@@ -114,6 +114,23 @@ export const PING = {
   hours: 2,
 };
 
+/** When a site counts as having lost a destination, from the average loss of its PCs. */
+export const DROP = {
+  /** Loss (%) at which a drop starts. */
+  startLoss: 80,
+  /** It is over once the loss is below this. */
+  endLoss: 20,
+  /**
+   * Destinations that never answer, or always lose pings, have no drops: the site must have been below `endLoss`
+   * in at least this share of the results.
+   */
+  minGoodShare: 0.25,
+  /** The timeframe is extended to this many hours, to know how a site usually does. */
+  minHours: 24,
+  /** A drop without newer results for this long has an unknown end. */
+  silentMinutes: 60,
+};
+
 /** Names of IP addresses that tests use directly. Other names come from pings that have both. */
 export const KNOWN_NAMES: Partial<Record<string, string>> = {
   "51.8.41.220": "softphone.alorica.com",
