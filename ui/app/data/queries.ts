@@ -3,7 +3,7 @@
  * The OpenTelemetry queries follow the shape of the host extension's metrics:
  * `client`, `lob`, `host.name`, and for HTTP checks `http.url` and `http.status_code`.
  */
-import { OTEL, TRACE } from "../config/clients";
+import { OTEL, PING, TRACE } from "../config/clients";
 
 /** DQL string literal. */
 const s = (v: string) => JSON.stringify(v);
@@ -105,6 +105,17 @@ timeseries checks = sum(${OTEL.httpMetric}),
   by:{${OTEL.lobDim}, ${OTEL.hostDim}, ${OTEL.urlDim}, ${OTEL.codeDim}},
   filter: ${clientFilter(names)},
   ${from(hours)}`;
+
+/* ------------------------------------------------------------------------ Ping */
+
+/** One row per PC and destination: the newest loss, and the newest round-trip time (none if nothing came back). */
+export const pingQuery = (names: string[]) => `
+timeseries {l = avg(${PING.lossMetric}), r = avg(${PING.rttMetric})}, union: true,
+  by:{${PING.sourceDim}, ${PING.destDim}},
+  filter: ${clientFilter(names)},
+  ${from(PING.hours)}, interval: 5m
+| fieldsAdd loss = arrayLast(arrayRemoveNulls(l)), rtt = arrayLast(arrayRemoveNulls(r))
+| fields ${PING.sourceDim}, ${PING.destDim}, loss, rtt`;
 
 /* ------------------------------------------------------------------ Traceroute */
 

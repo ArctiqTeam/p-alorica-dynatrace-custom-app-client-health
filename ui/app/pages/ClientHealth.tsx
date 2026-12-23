@@ -13,6 +13,7 @@ import {
   IssuesPanel,
 } from "../components/DetailPanels";
 import { ServiceLineTiles } from "../components/ServiceLineTiles";
+import { PingPanel } from "../components/PingPanel";
 import { TracePanel } from "../components/TracePanel";
 import {
   ClientHealthTile,
@@ -276,7 +277,7 @@ const ClientDetails = ({
           onChange={choosePc}
         />
         <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-          Application health, availability and network path show {pcLabel}. Health, incidents, issues and connected
+          Application health, availability, pings and network path show {pcLabel}. Health, incidents, issues and connected
           PCs cover {scope}.
         </Text>
       </Flex>
@@ -293,6 +294,8 @@ const ClientDetails = ({
         <ConnectivityPanel q={links} />
         <ConnectedPcsPanel q={pcs} />
       </Grid>
+
+      {names && <PingPanel names={names} label={label} hosts={hosts} />}
 
       {names ? (
         <TracePanel

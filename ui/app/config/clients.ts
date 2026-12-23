@@ -102,6 +102,17 @@ export const TRACE = {
   latencyCritMs: 300,
 };
 
+/** Ping metrics (OpenTelemetry via Bindplane), one series per PC and destination. */
+export const PING = {
+  /** Lost packets, 0 to 100 %. */
+  lossMetric: "ping.loss.ratio",
+  rttMetric: "ping.rtt.avg",
+  sourceDim: "host.name",
+  destDim: "net.peer.name",
+  /** Only results of the last `hours` count, so that they show the situation now. */
+  hours: 2,
+};
+
 /**
  * Entity types of network devices, as listed in a Davis problem's `affected_entity_types` (with or without
  * the `dt.entity.` prefix). A problem that affects one of these counts as a Network incident.
