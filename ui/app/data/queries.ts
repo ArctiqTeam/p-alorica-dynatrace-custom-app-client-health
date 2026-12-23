@@ -3,7 +3,7 @@
  * The OpenTelemetry queries follow the shape of the host extension's metrics:
  * `client`, `lob`, `host.name`, and for HTTP checks `http.url` and `http.status_code`.
  */
-import { OTEL, PING, TRACE } from "../config/clients";
+import { DROP, KNOWN_NAMES, OTEL, PING, TRACE } from "../config/clients";
 
 /** DQL string literal. */
 const s = (v: string) => JSON.stringify(v);
@@ -116,6 +116,51 @@ timeseries {l = avg(${PING.lossMetric}), r = avg(${PING.rttMetric})}, union: tru
   ${from(PING.hours)}, interval: 5m
 | fieldsAdd loss = arrayLast(arrayRemoveNulls(l)), rtt = arrayLast(arrayRemoveNulls(r))
 | fields ${PING.sourceDim}, ${PING.destDim}, loss, rtt`;
+
+/** Which PCs a ping history covers. */
+export interface PingScope {
+  host?: string;
+  lob?: string;
+  /** Only these lines of business, or all but these. */
+  lobs?: { values: string[]; exclude: boolean };
+}
+
+/** Dynatrace makes bins longer than 5 minutes when a query has more than about 1,500 of them (5 days). */
+const MAX_HOURS_PER_QUERY = 96;
+
+/**
+ * Ping loss in 5-minute bins, by destination and start of the PC name (the site code and one more character):
+ * summed loss, PCs with a result and PCs at or above DROP.startLoss. Long timeframes return several rows per group,
+ * one for each part of the timeframe.
+ */
+export const pingHistoryQuery = (names: string[], hours: number, { host, lob, lobs }: PingScope) => {
+  const known = Object.entries(KNOWN_NAMES).flatMap(([ip, name]) => (name ? [[ip, name]] : []));
+  const destination = known.reduce(
+    (rest, [ip, name]) => `if(${PING.destDim} == ${s(ip)}, ${s(name)}, else: ${rest})`,
+    PING.destDim,
+  );
+  const inLobs = lobs && (lobs.values.length ? `in(${OTEL.lobDim}, {${lobs.values.map(s).join(", ")}})` : "false");
+  const filters = [
+    clientFilter(names),
+    host && `${PING.sourceDim} == ${s(host)}`,
+    lob && `${OTEL.lobDim} == ${s(lob)}`,
+    inLobs && (lobs.exclude ? `(isNull(${OTEL.lobDim}) or not(${inLobs}))` : inLobs),
+  ].filter(Boolean);
+  const part = (start: number, end: number) => `timeseries l = avg(${PING.lossMetric}),
+  by:{${PING.sourceDim}, ${PING.destDim}},
+  filter: ${filters.join(" and ")},
+  from: now()-${start}h, to: now()-${end}h, interval: 5m
+| fieldsAdd destination = ${destination}
+| summarize {l = max(l[]), timeframe = takeAny(timeframe), interval = takeAny(interval)}, by:{${PING.sourceDim}, destination}
+| fieldsAdd prefix = substring(${PING.sourceDim}, to: 6)
+| summarize {total = sum(l[]), n = sum(if(isNotNull(l[]), 1, else: 0)), bad = sum(if(l[] >= ${DROP.startLoss}, 1, else: 0)),
+    timeframe = takeAny(timeframe), interval = takeAny(interval)}, by:{prefix, destination}`;
+  const parts: string[] = [];
+  for (let start = hours; start > 0; start -= MAX_HOURS_PER_QUERY) {
+    parts.push(part(start, Math.max(0, start - MAX_HOURS_PER_QUERY)));
+  }
+  return parts.map((p, i) => (i ? `| append [${p}]` : p)).join("\n");
+};
 
 /** The IP address behind each destination, per PC. `seen` is the newest time bin with data. */
 export const addressQuery = (names: string[], hours: number) => `
