@@ -43,7 +43,9 @@ export class Addresses {
     if (!isIp(address)) {
       const own = host === undefined ? undefined : this.latest.get(`${host}|${address}`)?.ip;
       const all = [...(this.ips.get(address) ?? [])];
-      return { name: address || undefined, ip: own ?? (all.length === 1 ? all[0] : undefined) };
+      // Not in the pings: the tests may only use its IP.
+      const known = Object.keys(KNOWN_NAMES).find((ip) => KNOWN_NAMES[ip] === address);
+      return { name: address || undefined, ip: own ?? (all.length === 1 ? all[0] : all.length ? undefined : known) };
     }
     // Several sites can share an IP: then its name is unknown.
     const names = [...(this.names.get(address) ?? [])];

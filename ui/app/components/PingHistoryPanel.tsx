@@ -4,6 +4,7 @@ import { Heading, Text } from "@dynatrace/strato-components/typography";
 import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { TimeseriesChart } from "@dynatrace/strato-components/charts";
 import { DataTable, type DataTableColumnDef } from "@dynatrace/strato-components/tables";
+import { getTimezone } from "@dynatrace-sdk/user-preferences";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import { DROP } from "../config/clients";
 import { useAddresses } from "../data/addresses";
@@ -18,7 +19,15 @@ const STATE: Record<Drop["state"], { label: string; color: "critical" | "success
   unknown: { label: "No newer data", color: "neutral" },
 };
 
-const time = (d: Date) => d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** In the time zone of the user's Dynatrace settings, which the chart uses too. */
+const time = (d: Date) =>
+  d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: getTimezone(),
+  });
 
 const dropColumns = (labelOf: (destination: string) => string): DataTableColumnDef<Drop>[] => [
   {
@@ -99,7 +108,7 @@ export const PingHistoryPanel = ({
         <Flex flexDirection="column" gap={2}>
           <Heading level={4}>Ping loss over time</Heading>
           <Text textStyle="small" style={{ color: Colors.Text.Neutral.Subdued }}>
-            Average loss of each site&apos;s PCs, every {minutes} minutes. These results do not affect the client&apos;s
+            Average loss of each site&apos;s PCs, every {minutes} minutes. Times are in {getTimezone()}. These results do not affect the client&apos;s
             health.
           </Text>
         </Flex>
