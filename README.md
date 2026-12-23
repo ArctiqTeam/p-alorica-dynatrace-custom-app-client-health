@@ -8,7 +8,7 @@ A Dynatrace AppEngine app that shows each client's operational health, built fro
 | Route | What it shows |
 | --- | --- |
 | `/` Customer health | Honeycomb: one hexagon per client (logo, traffic light, active-issue badge). Click one to open its details. |
-| `/client?client=<client>` | Client details: health and incident tiles, active incidents by service line, issues, HTTP-check application health, availability chart, connected PCs, and the trace route from one PC to one destination with the latency of every hop. |
+| `/client?client=<client>` | Client details: health and incident tiles, active incidents by service line, issues, HTTP-check application health, availability chart, connected PCs, ping results by destination and site, and the trace route from one PC to one destination with the latency of every hop. |
 | `/problems/<client>` | The client's issues from OpenTelemetry metrics, plus its Davis problems (each ID links to the problem card in the Problems app). `general` shows all clients; `?service=network` shows only active network problems. |
 
 `/traceroute` redirects to `/client`.
@@ -16,7 +16,7 @@ A Dynatrace AppEngine app that shows each client's operational health, built fro
 The client, timeframe and filters are in the URL, so links can be shared.
 
 On the client details page, the line of business, region and site apply to the whole page except the service lines.
-The Prime PC and General PC filters apply only to application health, availability and the network path, so a healthy
+The Prime PC and General PC filters apply only to application health, availability, pings and the network path, so a healthy
 PC can't hide a client's problems. The page starts on the first connected Prime PC, or on all PCs if the client has
 none. A PC is Prime when its line of business ends in `_Prime` (`OTEL.primeLob`); every other PC is General.
 
@@ -37,6 +37,7 @@ Metrics from the OpenTelemetry host extension. Names live in `OTEL` in `ui/app/c
 | --- | --- | --- |
 | `system.memory.utilization` | `client`, `lob`, `host.name` | Host memory issues, hosts reporting |
 | `httpcheck.status` | `client`, `lob`, `host.name`, `http.url`, `http.status_code` | Failing HTTP checks, availability |
+| `ping.loss.ratio`, `ping.rtt.avg` | `client`, `host.name`, `net.peer.name` | Ping results of the last 2 hours (`PING.hours`); they do not affect health |
 | `traceroute.hop.latency` | `client`, `host.name`, `server.address`, `traceroute.trigger`, `traceroute.hop.index`, `traceroute.hop.address` | Trace routes |
 
 The region of each site comes from the network device entities (`dt.entity.network:device`).
